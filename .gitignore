@@ -1,0 +1,8 @@
+node_modules/
+research/
+test-results/
+.DS_Store
+.env
+.env.*
+*.log
+data/source/*.html

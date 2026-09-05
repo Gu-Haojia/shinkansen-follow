@@ -1,0 +1,1428 @@
+{
+  "meta": {
+    "id": "mlit-n02-2025-v1",
+    "title": "国土数値情報（鉄道データ）2025年度",
+    "publisher": "国土交通省",
+    "asOf": "2025-12-31",
+    "retrieved": "2026-09-05",
+    "url": "https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "crs": "JGD2011 geographic longitude/latitude; used as WGS84 approximation, not survey precision",
+    "archiveSha256": "aaf76af133b2e771e538fabc4646d2e443dc1d5a67b221382a28d744e706cc9f",
+    "processing": "Selected railway graph edges; station platform midpoints projected onto source edges; shortest paths constrained by named railway. No gap filling or polyline simplification. Runtime coordinates quantized to 1e-6 degree."
+  },
+  "coverage": [
+    {
+      "line": "tokaido",
+      "name": "东海道新干线",
+      "stations": 17,
+      "segments": 16,
+      "vertices": 6204,
+      "lengthKm": 515.106
+    },
+    {
+      "line": "sanyo",
+      "name": "山阳新干线",
+      "stations": 19,
+      "segments": 18,
+      "vertices": 4440,
+      "lengthKm": 553.115
+    },
+    {
+      "line": "kyushu",
+      "name": "九州新干线",
+      "stations": 12,
+      "segments": 11,
+      "vertices": 1085,
+      "lengthKm": 257.183
+    },
+    {
+      "line": "nishi",
+      "name": "西九州新干线",
+      "stations": 5,
+      "segments": 4,
+      "vertices": 299,
+      "lengthKm": 66.069
+    },
+    {
+      "line": "tohoku",
+      "name": "东北新干线",
+      "stations": 23,
+      "segments": 22,
+      "vertices": 5383,
+      "lengthKm": 675.403
+    },
+    {
+      "line": "hokkaido",
+      "name": "北海道新干线",
+      "stations": 4,
+      "segments": 3,
+      "vertices": 872,
+      "lengthKm": 148.789
+    },
+    {
+      "line": "joetsu",
+      "name": "上越新干线",
+      "stations": 10,
+      "segments": 9,
+      "vertices": 2771,
+      "lengthKm": 269.755
+    },
+    {
+      "line": "hokuriku",
+      "name": "北陆新干线",
+      "stations": 19,
+      "segments": 18,
+      "vertices": 2153,
+      "lengthKm": 470.599
+    },
+    {
+      "line": "yamagata",
+      "name": "山形新干线",
+      "stations": 11,
+      "segments": 10,
+      "vertices": 1668,
+      "lengthKm": 149.154
+    },
+    {
+      "line": "akita",
+      "name": "秋田新干线",
+      "stations": 6,
+      "segments": 5,
+      "vertices": 1460,
+      "lengthKm": 128.085
+    },
+    {
+      "line": "gala",
+      "name": "GALA支线",
+      "stations": 2,
+      "segments": 1,
+      "vertices": 25,
+      "lengthKm": 1.886
+    }
+  ],
+  "stations": [
+    {
+      "name": "東京",
+      "coordinate": [
+        139.7681073923486,
+        35.68111842683072
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線",
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "品川",
+      "coordinate": [
+        139.74007309441438,
+        35.629651714568766
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新横浜",
+      "coordinate": [
+        139.61764449749768,
+        35.50733621567703
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "小田原",
+      "coordinate": [
+        139.154765,
+        35.256209999999996
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "熱海",
+      "coordinate": [
+        139.0779696437428,
+        35.104213445680365
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "三島",
+      "coordinate": [
+        138.90969,
+        35.12671
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新富士",
+      "coordinate": [
+        138.66341408759087,
+        35.142129167732655
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "静岡",
+      "coordinate": [
+        138.3895948834475,
+        34.97170740311958
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "掛川",
+      "coordinate": [
+        138.01514144468408,
+        34.769142883267605
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "浜松",
+      "coordinate": [
+        137.73555600734443,
+        34.70387311211044
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "豊橋",
+      "coordinate": [
+        137.38115,
+        34.76289
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "三河安城",
+      "coordinate": [
+        137.06029620263786,
+        34.969035734356716
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "名古屋",
+      "coordinate": [
+        136.881026888862,
+        35.17049022228355
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "岐阜羽島",
+      "coordinate": [
+        136.685755,
+        35.315740000000005
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "米原",
+      "coordinate": [
+        136.28954687161047,
+        35.31497319217324
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "京都",
+      "coordinate": [
+        135.75905500769602,
+        34.98462435644568
+      ],
+      "sourcePlatformLines": [
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新大阪",
+      "coordinate": [
+        135.500035,
+        34.73368000000001
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線",
+        "東海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新神戸",
+      "coordinate": [
+        135.1968800813471,
+        34.70718756693768
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "西明石",
+      "coordinate": [
+        134.96018450058986,
+        34.66705638608021
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "姫路",
+      "coordinate": [
+        134.69071034359987,
+        34.82643200521091
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "相生",
+      "coordinate": [
+        134.47436,
+        34.81827
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "岡山",
+      "coordinate": [
+        133.9181469409481,
+        34.665794641379044
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新倉敷",
+      "coordinate": [
+        133.67836,
+        34.565079999999995
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "福山",
+      "coordinate": [
+        133.36135623370737,
+        34.4892388921002
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新尾道",
+      "coordinate": [
+        133.19021500000002,
+        34.430080000000004
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "三原",
+      "coordinate": [
+        133.08329,
+        34.400825
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "東広島",
+      "coordinate": [
+        132.75970955142998,
+        34.38935047382123
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "広島",
+      "coordinate": [
+        132.47522360248354,
+        34.39843948207359
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新岩国",
+      "coordinate": [
+        132.149695,
+        34.16485000000001
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "徳山",
+      "coordinate": [
+        131.80230635242793,
+        34.0508189515364
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新山口",
+      "coordinate": [
+        131.397235,
+        34.0933
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "厚狭",
+      "coordinate": [
+        131.16014533948572,
+        34.05311555063891
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新下関",
+      "coordinate": [
+        130.94909468793222,
+        34.00707414058548
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "小倉",
+      "coordinate": [
+        130.883220734134,
+        33.88727589951941
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "博多",
+      "coordinate": [
+        130.42117499999998,
+        33.589574999999996
+      ],
+      "sourcePlatformLines": [
+        "山陽新幹線",
+        "九州新幹線"
+      ],
+      "projectionMeters": 2.6326443639414582e-9
+    },
+    {
+      "name": "新鳥栖",
+      "coordinate": [
+        130.49109327953994,
+        33.37043478113156
+      ],
+      "sourcePlatformLines": [
+        "九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "久留米",
+      "coordinate": [
+        130.50109138539895,
+        33.3205870302887
+      ],
+      "sourcePlatformLines": [
+        "九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "筑後船小屋",
+      "coordinate": [
+        130.49239567167763,
+        33.17769418298814
+      ],
+      "sourcePlatformLines": [
+        "九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新大牟田",
+      "coordinate": [
+        130.4887535,
+        33.071315999999996
+      ],
+      "sourcePlatformLines": [
+        "九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新玉名",
+      "coordinate": [
+        130.5735548723966,
+        32.942577730976886
+      ],
+      "sourcePlatformLines": [
+        "九州新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "熊本",
+      "coordinate": [
+        130.68858422723557,
+        32.79040912002938
+      ],
+      "sourcePlatformLines": [
+        "九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新八代",
+      "coordinate": [
+        130.635033,
+        32.517586
+      ],
+      "sourcePlatformLines": [
+        "九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新水俣",
+      "coordinate": [
+        130.428765,
+        32.21064499999999
+      ],
+      "sourcePlatformLines": [
+        "九州新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "出水",
+      "coordinate": [
+        130.3583715669931,
+        32.08958546676392
+      ],
+      "sourcePlatformLines": [
+        "九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "川内",
+      "coordinate": [
+        130.312405,
+        31.813515000000002
+      ],
+      "sourcePlatformLines": [
+        "九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "鹿児島中央",
+      "coordinate": [
+        130.54102999999998,
+        31.583775000000003
+      ],
+      "sourcePlatformLines": [
+        "九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "武雄温泉",
+      "coordinate": [
+        130.02307937,
+        33.196213325
+      ],
+      "sourcePlatformLines": [
+        "西九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "嬉野温泉",
+      "coordinate": [
+        129.998952575,
+        33.106604825
+      ],
+      "sourcePlatformLines": [
+        "西九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新大村",
+      "coordinate": [
+        129.95713426499998,
+        32.93302921000001
+      ],
+      "sourcePlatformLines": [
+        "西九州新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "諫早",
+      "coordinate": [
+        130.04087832,
+        32.85237344
+      ],
+      "sourcePlatformLines": [
+        "西九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "長崎",
+      "coordinate": [
+        129.86907863,
+        32.75244283
+      ],
+      "sourcePlatformLines": [
+        "西九州新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "上野",
+      "coordinate": [
+        139.77738499999998,
+        35.713314999999994
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "大宮",
+      "coordinate": [
+        139.6230377357383,
+        35.9062436722809
+      ],
+      "sourcePlatformLines": [
+        "上越新幹線",
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "小山",
+      "coordinate": [
+        139.806355,
+        36.313545000000005
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "宇都宮",
+      "coordinate": [
+        139.89809,
+        36.558769999999996
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "那須塩原",
+      "coordinate": [
+        140.02066939961472,
+        36.93168123709064
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "新白河",
+      "coordinate": [
+        140.1888281788895,
+        37.12330809216996
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "郡山",
+      "coordinate": [
+        140.38862,
+        37.39862
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "福島",
+      "coordinate": [
+        140.45861257976955,
+        37.75405995928393
+      ],
+      "sourcePlatformLines": [
+        "奥羽線",
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "白石蔵王",
+      "coordinate": [
+        140.63278931682868,
+        37.99477276630685
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "仙台",
+      "coordinate": [
+        140.88203370521998,
+        38.260551494369956
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "古川",
+      "coordinate": [
+        140.9678269388965,
+        38.570915465883786
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "くりこま高原",
+      "coordinate": [
+        141.07156998662413,
+        38.748849976687765
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "一ノ関",
+      "coordinate": [
+        141.13909999999998,
+        38.926445
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "水沢江刺",
+      "coordinate": [
+        141.188705,
+        39.145160000000004
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "北上",
+      "coordinate": [
+        141.1225486965344,
+        39.28222373546842
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新花巻",
+      "coordinate": [
+        141.17361499999998,
+        39.4065
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "盛岡",
+      "coordinate": [
+        141.13653,
+        39.70155
+      ],
+      "sourcePlatformLines": [
+        "田沢湖線",
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "いわて沼宮内",
+      "coordinate": [
+        141.21742,
+        39.960615000000004
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "二戸",
+      "coordinate": [
+        141.28559,
+        40.259775000000005
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "八戸",
+      "coordinate": [
+        141.430935,
+        40.509325000000004
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "七戸十和田",
+      "coordinate": [
+        141.1539085,
+        40.719931
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新青森",
+      "coordinate": [
+        140.693469999732,
+        40.82810400811601
+      ],
+      "sourcePlatformLines": [
+        "東北新幹線",
+        "北海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "奥津軽いまべつ",
+      "coordinate": [
+        140.51569987252407,
+        41.14484649241486
+      ],
+      "sourcePlatformLines": [
+        "北海道新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "木古内",
+      "coordinate": [
+        140.434152005,
+        41.67847831999999
+      ],
+      "sourcePlatformLines": [
+        "北海道新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "新函館北斗",
+      "coordinate": [
+        140.64864975,
+        41.90463233
+      ],
+      "sourcePlatformLines": [
+        "北海道新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "熊谷",
+      "coordinate": [
+        139.389645,
+        36.1395
+      ],
+      "sourcePlatformLines": [
+        "上越新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "本庄早稲田",
+      "coordinate": [
+        139.179726375183,
+        36.21868681240849
+      ],
+      "sourcePlatformLines": [
+        "上越新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "高崎",
+      "coordinate": [
+        139.0129934507806,
+        36.32295556052789
+      ],
+      "sourcePlatformLines": [
+        "上越新幹線",
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "上毛高原",
+      "coordinate": [
+        138.97757767305507,
+        36.69306351600512
+      ],
+      "sourcePlatformLines": [
+        "上越新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "越後湯沢",
+      "coordinate": [
+        138.8094961898525,
+        36.935444943568136
+      ],
+      "sourcePlatformLines": [
+        "上越新幹線",
+        "上越線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "浦佐",
+      "coordinate": [
+        138.92270478155268,
+        37.167587063100385
+      ],
+      "sourcePlatformLines": [
+        "上越新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "長岡",
+      "coordinate": [
+        138.85397,
+        37.447765000000004
+      ],
+      "sourcePlatformLines": [
+        "上越新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "燕三条",
+      "coordinate": [
+        138.93858160986204,
+        37.647719498471574
+      ],
+      "sourcePlatformLines": [
+        "上越新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新潟",
+      "coordinate": [
+        139.061745,
+        37.912005
+      ],
+      "sourcePlatformLines": [
+        "上越新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "安中榛名",
+      "coordinate": [
+        138.84920176609467,
+        36.36251487719347
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "軽井沢",
+      "coordinate": [
+        138.6349800762615,
+        36.342596930643886
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "佐久平",
+      "coordinate": [
+        138.46464608466962,
+        36.278148405742535
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "上田",
+      "coordinate": [
+        138.2502300031225,
+        36.396139997274894
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "長野",
+      "coordinate": [
+        138.18887,
+        36.642815000000006
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "飯山",
+      "coordinate": [
+        138.35901085,
+        36.845143199999995
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "上越妙高",
+      "coordinate": [
+        138.24847131500002,
+        37.08136715
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "糸魚川",
+      "coordinate": [
+        137.86129316,
+        37.043114454999994
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "黒部宇奈月温泉",
+      "coordinate": [
+        137.481125775,
+        36.87406446000001
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "富山",
+      "coordinate": [
+        137.21330643,
+        36.701438875
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新高岡",
+      "coordinate": [
+        137.01188026,
+        36.726952165
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "金沢",
+      "coordinate": [
+        136.64804461,
+        36.57791512
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "小松",
+      "coordinate": [
+        136.45309692,
+        36.402339995
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "加賀温泉",
+      "coordinate": [
+        136.35081329500002,
+        36.320291135
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "芦原温泉",
+      "coordinate": [
+        136.235363185,
+        36.21542834
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 2.5497777594390034e-9
+    },
+    {
+      "name": "福井",
+      "coordinate": [
+        136.223383125,
+        36.0616486
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "越前たけふ",
+      "coordinate": [
+        136.19891480500002,
+        35.895668
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "敦賀",
+      "coordinate": [
+        136.077918195,
+        35.644954829999996
+      ],
+      "sourcePlatformLines": [
+        "北陸新幹線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "米沢",
+      "coordinate": [
+        140.128285,
+        37.909414999999996
+      ],
+      "sourcePlatformLines": [
+        "奥羽線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "高畠",
+      "coordinate": [
+        140.15281,
+        37.992335
+      ],
+      "sourcePlatformLines": [
+        "奥羽線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "赤湯",
+      "coordinate": [
+        140.14901,
+        38.04723
+      ],
+      "sourcePlatformLines": [
+        "奥羽線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "かみのやま温泉",
+      "coordinate": [
+        140.27845000000002,
+        38.151905000000006
+      ],
+      "sourcePlatformLines": [
+        "奥羽線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "山形",
+      "coordinate": [
+        140.3273303774823,
+        38.248189882940466
+      ],
+      "sourcePlatformLines": [
+        "奥羽線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "天童",
+      "coordinate": [
+        140.36943422242808,
+        38.36008009625269
+      ],
+      "sourcePlatformLines": [
+        "奥羽線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "さくらんぼ東根",
+      "coordinate": [
+        140.38076,
+        38.42861
+      ],
+      "sourcePlatformLines": [
+        "奥羽線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "村山",
+      "coordinate": [
+        140.38642,
+        38.4771
+      ],
+      "sourcePlatformLines": [
+        "奥羽線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "大石田",
+      "coordinate": [
+        140.375385,
+        38.59582
+      ],
+      "sourcePlatformLines": [
+        "奥羽線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "新庄",
+      "coordinate": [
+        140.306105,
+        38.762515
+      ],
+      "sourcePlatformLines": [
+        "奥羽線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "雫石",
+      "coordinate": [
+        140.97481,
+        39.68923
+      ],
+      "sourcePlatformLines": [
+        "田沢湖線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "田沢湖",
+      "coordinate": [
+        140.72216560972845,
+        39.70040495626652
+      ],
+      "sourcePlatformLines": [
+        "田沢湖線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "角館",
+      "coordinate": [
+        140.57118,
+        39.591795000000005
+      ],
+      "sourcePlatformLines": [
+        "田沢湖線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "大曲",
+      "coordinate": [
+        140.47954,
+        39.465860000000006
+      ],
+      "sourcePlatformLines": [
+        "奥羽線",
+        "田沢湖線"
+      ],
+      "projectionMeters": 7.900885651219831e-10
+    },
+    {
+      "name": "秋田",
+      "coordinate": [
+        140.12949500000002,
+        39.717299999999994
+      ],
+      "sourcePlatformLines": [
+        "奥羽線"
+      ],
+      "projectionMeters": 0
+    },
+    {
+      "name": "ガーラ湯沢",
+      "coordinate": [
+        138.799495,
+        36.950165
+      ],
+      "sourcePlatformLines": [
+        "上越線"
+      ],
+      "projectionMeters": 2.525624467929857e-9
+    }
+  ],
+  "totalSegments": 117,
+  "totalVertices": 26360
+}

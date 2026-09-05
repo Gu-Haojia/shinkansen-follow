@@ -1,0 +1,94 @@
+import { TRACK_DATA } from '../src/track-data.js';
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { readFile,mkdir } from 'node:fs/promises';
+import http from 'node:http';
+import { jstDate,midnight,makeRoute } from '../src/core.js';
+const source=await readFile(new URL('../dist/shinkansen-follow.user.js',import.meta.url),'utf8');
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+const server=http.createServer((req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html><head><title>Geolocation test</title></head><body style="background:#e9eff2;font-family:system-ui;padding:36px"><h1>定位验证页面</h1><p>此页面使用浏览器原有的 Geolocation 调用方式。</p>'+(req.url==='/frame'?'':'<iframe src="/frame" hidden></iframe>')+'</body></html>');});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const url=`http://127.0.0.1:${server.address().port}`;
+const context=await browser.newContext({viewport:{width:1100,height:920}});
+const store=new Map();
+const day=jstDate(),base=midnight(day),minute=Math.floor((Date.now()-base)/60000);
+const hhmm=n=>String(Math.floor(n/60)*100+n%60).padStart(3,'0');
+const coords={'東京':[139.767,35.681],'品川':[139.738,35.628],'新横浜':[139.617,35.507]};
+const json=p=>`<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({props:{pageProps:{serverTimer:Date.now(),...p}}})}</script>`;
+await context.exposeBinding('__gmGet',(_s,key,fallback)=>store.has(key)?store.get(key):fallback);
+await context.exposeBinding('__gmSet',async(_s,key,value)=>{
+  const old=store.get(key);store.set(key,value);
+  for(const page of context.pages())for(const frame of page.frames())await frame.evaluate(({key,old,value})=>{for(const cb of window.__listeners?.[key]||[])cb(key,old,value,true);},{key,old,value}).catch(()=>{});
+});
+await context.exposeBinding('__request',async(_s,address)=>{
+  const u=new URL(address);
+  if(u.pathname.includes('station/search')){
+    const name=u.searchParams.get('q'),coordinate=coords[name];assert(coordinate,'unexpected station '+name);
+    return json({lipData:{stationFeatures:[{Name:name,Geometry:[{Type:'point',Coordinates:coordinate}],TransitSearchInfo:{Detail:{StationId:{'東京':'1','品川':'2','新横浜':'3'}[name],StationInfo:{RailGroup:[{RailName:'ＪＲ東海道新幹線',RailId:'100',Direction:'新横浜'}]}}}}]}});
+  }
+  if(u.pathname==='/timetable/1/100')return json({timetableItem:{railName:'ＪＲ東海道新幹線',driveDayKind:'2',master:{destination:[{id:'1',name:'新横浜'}]},hourTimeTable:[{hour:String(Math.floor((minute-20)/60)),minTimeTable:[{minute:String((minute-20)%60),trainName:'のぞみ123号',trainId:'123',destinationId:'1'}]}]}});
+  if(u.pathname==='/timetable/1/100/123')return json({timetableStationTrainResult:{timetable:{displayName:'新幹線 のぞみ123号',driveComment:'',stopStation:[{stationName:'東京',stationCode:'1',arrivalTime:null,departureTime:hhmm(minute-20)},{stationName:'品川',stationCode:'2',arrivalTime:hhmm(minute-14),departureTime:hhmm(minute-13)},{stationName:'新横浜',stationCode:'3',arrivalTime:hhmm(minute+20),departureTime:null}]}}});
+  if(u.pathname.endsWith('train_location_info.json'))return JSON.stringify({trainLocationInfo:{datetime:Date.now()/1000,atStation:{bounds:{1:[],2:[]}},betweenStation:{bounds:{1:[],2:[{station:'2',trains:[{train:'6',trainNumber:'123',delay:0}]}]}}}});
+  throw new Error('Unexpected network URL '+address);
+});
+await context.addInitScript({content:`
+  window.__listeners={};window.__nativeCalls=0;window.unsafeWindow=window;
+  window.GM_getValue=(k,d)=>window.__gmGet(k,d);window.GM_setValue=(k,v)=>window.__gmSet(k,v);
+  window.GM_addValueChangeListener=(k,fn)=>(window.__listeners[k]??=[]).push(fn);
+  window.GM_registerMenuCommand=()=>{};
+  window.GM_xmlhttpRequest=o=>window.__request(o.url).then(responseText=>o.onload({status:200,responseText,finalUrl:o.url}),o.onerror);
+  const attach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){return attach.call(this,{...o,mode:'open'});};
+  for(const name of ['getCurrentPosition','watchPosition','clearWatch'])Object.defineProperty(Geolocation.prototype,name,{configurable:true,writable:true,value:function(){window.__nativeCalls++;throw new Error('REAL LOCATION WAS REQUESTED');}});
+  ${source}
+`});
+const errors=[];
+context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
+const page=await context.newPage();
+const readPosition=p=>p.evaluate(()=>new Promise(resolve=>navigator.geolocation.getCurrentPosition(p=>resolve({coords:p.coords.toJSON()}),e=>resolve({error:e.code,message:e.message}))));
+try{
+  await page.goto(url);
+  await page.locator('#guard').waitFor();
+  assert.equal((await readPosition(page)).error,2);
+  console.log('PASS initial state blocks native location');
+  await page.locator('#source').selectOption('schedule');
+  await page.locator('#directions').click();
+  await page.waitForFunction(()=>document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#direction').value==='100');
+  await page.locator('#load').click();
+  await page.locator('#trains option[value="1/100/123"]').waitFor({state:'attached'});
+  await page.locator('#trains').selectOption('1/100/123');
+  assert.equal(await page.locator('#prepare').count(),0);
+  await page.waitForFunction(()=>!document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#start').disabled);
+  await page.locator('#start').click();
+  await page.waitForFunction(()=>document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#active').textContent==='のぞみ123号');
+  const first=await readPosition(page);assert(first.coords.latitude>35 && first.coords.latitude<36);
+  console.log('PASS one click fetches timetable, builds route and starts following');
+  const watcher=await page.evaluate(()=>new Promise(resolve=>{
+    let count=0;const samples=[];const id=navigator.geolocation.watchPosition(p=>{
+      samples.push(p.coords.longitude);if(++count===2){navigator.geolocation.clearWatch(id);setTimeout(()=>resolve({count,samples}),1200);}
+    },e=>resolve({error:e.message}));
+  }));
+  assert.equal(watcher.count,2);assert.notEqual(watcher.samples[0],watcher.samples[1]);console.log('PASS watchPosition moves and clearWatch stops callbacks');
+  const proto=await page.evaluate(()=>new Promise(resolve=>Geolocation.prototype.getCurrentPosition.call(navigator.geolocation,p=>resolve(p.coords.latitude))));assert(proto>35);
+  assert.equal((await page.evaluate(()=>new Promise(resolve=>navigator.geolocation.getCurrentPosition(()=>resolve(0),e=>resolve(e.code),{timeout:0})))),3);
+  console.log('PASS prototype invocation and timeout semantics');
+  const frame=page.frames().find(f=>f!==page.mainFrame());assert((await readPosition(frame)).coords);console.log('PASS iframe gets simulated coordinates');
+  const second=await context.newPage();await second.goto(url);assert((await readPosition(second)).coords);
+  await page.reload();assert((await readPosition(page)).coords);console.log('PASS new tab and reload retain chosen trip');
+  await mkdir(new URL('../test-results/',import.meta.url),{recursive:true});
+  await page.screenshot({path:new URL('../test-results/desktop.png',import.meta.url).pathname});
+  await page.setViewportSize({width:390,height:844});await page.screenshot({path:new URL('../test-results/mobile.png',import.meta.url).pathname});
+  await page.locator('#start').click();assert.equal((await readPosition(page)).error,2);assert.equal((await readPosition(second)).error,2);console.log('PASS switch pauses across tabs and continues blocking');
+  assert.equal(await page.locator('#start').getAttribute('aria-checked'),'false');
+  await page.locator('#start').click();assert((await readPosition(page)).coords);assert((await readPosition(second)).coords);
+  assert.equal(await page.locator('#start').getAttribute('aria-checked'),'true');
+  assert.equal(await page.locator('#state').textContent(),'東京 → 新横浜');
+  console.log('PASS same switch resumes saved train and shows journey endpoints');
+  // An older official report now continues along the saved timetable.
+  const route=makeRoute([[139,35],[140,35]]),now=Date.now();
+  const stale={active:true,trip:{geometrySource:TRACK_DATA.meta.id,id:'stale',name:'test',mode:'live',clockOffset:0,loadedAt:now,route,waypoints:[{name:'A',meters:0},{name:'B',meters:route.length}],stops:[{name:'A',arrival:now-600000,departure:now-600000,meters:0},{name:'B',arrival:now+600000,departure:now+600000,meters:route.length}],live:{from:'A',to:'B',atStation:false,observedAt:now-200000,delay:0}}};
+  await page.evaluate(s=>GM_setValue('shinkansen-session-v1',s),stale);assert((await readPosition(page)).coords);console.log('PASS older live report continues timetable projection');
+  await page.evaluate(s=>GM_setValue('shinkansen-session-v1',{...s,trip:{...s.trip,live:{missing:true,observedAt:Date.now()}}}),stale);
+  assert.match((await readPosition(page)).message,/已无/);console.log('PASS missing train blocks location');
+  for(const p of context.pages())for(const f of p.frames())assert.equal(await f.evaluate(()=>window.__nativeCalls),0);
+  assert.deepEqual(errors,[]);console.log('PASS zero native geolocation calls; no browser exceptions');
+}finally{await browser.close();server.close();}
