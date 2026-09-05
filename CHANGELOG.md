@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/Gu-Haojia/shinkansen-follow/releases/tag/v0.6.1) - 2026-09-05
+
+- 原创代码采用 MIT 许可证，安装脚本内附许可证和轨道数据归属说明。
+- 补充项目图标、界面预览、贡献指南、行为准则、安全政策和 Issue / PR 模板。
+- 接入 GitHub Actions 单元测试、浏览器测试和构建校验。
+- 浏览器测试等待恢复跟随完成后再读取定位，支持 Linux Chromium。
+
 ## [0.6.0](https://github.com/Gu-Haojia/shinkansen-follow/releases/tag/v0.6.0) - 2026-09-05
 
 首次发布。

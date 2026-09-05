@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全漏洞
+    url: https://github.com/Gu-Haojia/shinkansen-follow/security/advisories/new
+    about: 通过 GitHub 私密报告漏洞
+  - name: 使用说明
+    url: https://github.com/Gu-Haojia/shinkansen-follow/blob/main/docs/usage.md
+    about: 查看安装、选车、跟随和常见问题

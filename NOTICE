@@ -1,0 +1,23 @@
+Shinkansen Follow
+
+Original code, documentation, logo and interface screenshots:
+Copyright (c) 2026 Gu-Haojia. MIT License; see LICENSE.
+
+Railway data is licensed separately under CC BY 4.0:
+https://creativecommons.org/licenses/by/4.0/
+
+Source: Ministry of Land, Infrastructure, Transport and Tourism, Japan
+National Land Numerical Information, Railway Data N02 2025
+Reference date: 2025-12-31
+https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html
+
+Applies to data/source/, data/shinkansen-tracks.geojson,
+data/track-coverage.json, src/track-data.js and the railway data embedded
+in dist/shinkansen-follow.user.js.
+
+This project selects railway graph edges, connects station intervals,
+projects station anchors and encodes coordinates. The processed data
+is not an official MLIT product. Processing details are in data/README.md.
+
+Timetables and train status are fetched at runtime from JR Central and
+Yahoo! Transit. Rights remain with the respective data owners.

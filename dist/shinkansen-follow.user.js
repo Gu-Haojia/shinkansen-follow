@@ -1,7 +1,10 @@
 // ==UserScript==
 // @name         新干线随行 · Shinkansen Follow
 // @namespace    local.shinkansen-follow
-// @version      0.6.0
+// @version      0.6.1
+// @license      MIT
+// @homepageURL  https://github.com/Gu-Haojia/shinkansen-follow
+// @supportURL   https://github.com/Gu-Haojia/shinkansen-follow/issues
 // @description  选择日本新干线车次，沿内置铁路曲线按运行区间和时刻表推算位置并覆盖网页 Geolocation。
 // @match        https://*/*
 // @match        http://*/*
@@ -21,6 +24,54 @@
 // @connect      transit.yahoo.co.jp
 // @connect      traininfo.jr-central.co.jp
 // ==/UserScript==
+
+/*
+MIT License
+
+Copyright (c) 2026 Gu-Haojia
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Shinkansen Follow
+
+Original code, documentation, logo and interface screenshots:
+Copyright (c) 2026 Gu-Haojia. MIT License; see LICENSE.
+
+Railway data is licensed separately under CC BY 4.0:
+https://creativecommons.org/licenses/by/4.0/
+
+Source: Ministry of Land, Infrastructure, Transport and Tourism, Japan
+National Land Numerical Information, Railway Data N02 2025
+Reference date: 2025-12-31
+https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html
+
+Applies to data/source/, data/shinkansen-tracks.geojson,
+data/track-coverage.json, src/track-data.js and the railway data embedded
+in dist/shinkansen-follow.user.js.
+
+This project selects railway graph edges, connects station intervals,
+projects station anchors and encodes coordinates. The processed data
+is not an official MLIT product. Processing details are in data/README.md.
+
+Timetables and train status are fetched at runtime from JR Central and
+Yahoo! Transit. Rights remain with the respective data owners.
+*/
 
 (function(){
 'use strict';

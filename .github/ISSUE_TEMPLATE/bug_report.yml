@@ -1,0 +1,33 @@
+name: 问题反馈
+description: 报告定位、车次查询或界面问题
+title: '[Bug] '
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 脚本版本、浏览器、脚本管理器与操作系统
+    validations:
+      required: true
+  - type: input
+    id: train
+    attributes:
+      label: 车次与时间
+      description: 定位或时刻表问题请填写数据模式、车次和日本时间
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 复现步骤
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 预期与实际结果
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: 补充信息
+      description: 可附截图、地名或脱敏后的日志

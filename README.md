@@ -1,8 +1,40 @@
-# Shinkansen Follow · 新干线随行
+# 新干线随行 Shinkansen Follow
 
-让网页定位跟随一趟新干线。选择车次后，脚本根据时刻表和运行信息，沿内置铁路轨道计算位置，并通过浏览器 Geolocation 接口提供给网页。
+<p align="center">
+  <img src="docs/assets/logo.svg" width="144" height="144" alt="Shinkansen Follow">
+</p>
 
-**[安装 v0.6.0](https://raw.githubusercontent.com/Gu-Haojia/shinkansen-follow/v0.6.0/dist/shinkansen-follow.user.js)** · [下载脚本](https://github.com/Gu-Haojia/shinkansen-follow/releases/download/v0.6.0/shinkansen-follow.user.js) · [Releases](https://github.com/Gu-Haojia/shinkansen-follow/releases) · [更新记录](CHANGELOG.md)
+<p align="center">一款让网页定位跟随日本新干线移动的浏览器用户脚本。</p>
+
+<p align="center">
+  <a href="https://github.com/Gu-Haojia/shinkansen-follow/actions/workflows/tests.yml"><img src="https://github.com/Gu-Haojia/shinkansen-follow/actions/workflows/tests.yml/badge.svg" alt="Tests"></a>
+  <a href="https://github.com/Gu-Haojia/shinkansen-follow/actions/workflows/build.yml"><img src="https://github.com/Gu-Haojia/shinkansen-follow/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/Gu-Haojia/shinkansen-follow/releases/latest"><img src="https://img.shields.io/github/v/release/Gu-Haojia/shinkansen-follow?color=67b99a" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/JavaScript-ES_modules-f7df1e?logo=javascript&amp;logoColor=000" alt="JavaScript ES modules">
+</p>
+
+<p align="center">
+  <a href="https://raw.githubusercontent.com/Gu-Haojia/shinkansen-follow/v0.6.1/dist/shinkansen-follow.user.js"><strong>安装脚本</strong></a> ·
+  <a href="https://github.com/Gu-Haojia/shinkansen-follow/releases/download/v0.6.1/shinkansen-follow.user.js">下载脚本</a> ·
+  <a href="docs/usage.md">使用说明</a> ·
+  <a href="CHANGELOG.md">更新记录</a>
+</p>
+
+Shinkansen Follow 根据所选列车的时刻表和运行信息，沿内置铁路轨道计算位置，并通过浏览器 Geolocation 接口提供给网页。支持 Tampermonkey，运行时无需服务器或 API 密钥。
+
+## 界面预览
+
+<p align="center">
+  <img src="docs/assets/following.png" width="340" alt="跟随面板：车次、起终点、行程进度、到站倒计时与选车控件">
+</p>
+
+<p align="center">
+  跟随中 <img src="docs/assets/following-toggle.png" width="84" alt="绿色随行按钮"> &nbsp;
+  已暂停 <img src="docs/assets/paused-toggle.png" width="84" alt="灰色随行按钮">
+</p>
+
+<p align="center"><sub>使用本地示例车次展示实际界面。</sub></p>
 
 ## 功能
 
@@ -15,10 +47,10 @@
 ## 安装
 
 1. 安装 [Tampermonkey](https://www.tampermonkey.net/)，开启用户脚本运行权限。
-2. 点击 **[安装脚本](https://raw.githubusercontent.com/Gu-Haojia/shinkansen-follow/v0.6.0/dist/shinkansen-follow.user.js)**，在管理器弹出的页面中确认安装。
+2. 点击 **[安装脚本](https://raw.githubusercontent.com/Gu-Haojia/shinkansen-follow/v0.6.1/dist/shinkansen-follow.user.js)**，在管理器弹出的页面中确认安装。
 3. 重新加载目标网页，点击右下角的「随行」。
 
-若没有弹出安装页面，可[下载 `.user.js` 文件](https://github.com/Gu-Haojia/shinkansen-follow/releases/download/v0.6.0/shinkansen-follow.user.js)，在 Tampermonkey「管理面板 → 实用工具 → 从文件导入」中安装。运行时无需 Node.js、服务器或 API 密钥。
+若没有弹出安装页面，可[下载 `.user.js` 文件](https://github.com/Gu-Haojia/shinkansen-follow/releases/download/v0.6.1/shinkansen-follow.user.js)，在 Tampermonkey「管理面板 → 实用工具 → 从文件导入」中安装。
 
 已在 Chrome + Tampermonkey 验证。其他平台需要浏览器支持用户脚本扩展。
 
@@ -50,6 +82,10 @@ npm test
 - [轨道数据与重建](data/README.md)
 - [反馈问题](https://github.com/Gu-Haojia/shinkansen-follow/issues)
 
+## 参与贡献
+
+欢迎通过 Issue 和 Pull Request 参与改进。提交前请阅读[贡献指南](CONTRIBUTING.md)和[行为准则](CODE_OF_CONDUCT.md)。安全问题请按[安全政策](SECURITY.md)私密报告。
+
 ## 数据来源
 
 - [国土交通省 N02 2025](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html)：铁路和车站数据，基准日 2025-12-31，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。本项目对数据进行了筛选、连接和编码。
@@ -57,3 +93,7 @@ npm test
 - [Yahoo! 路線情報](https://transit.yahoo.co.jp/)：车站和当天时刻表。
 
 本项目与上述数据提供方无隶属关系。
+
+## 许可证
+
+原创代码、文档和项目图标采用 [MIT License](LICENSE)。铁路源数据及派生轨道数据采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，具体归属见 [NOTICE](NOTICE) 和[数据说明](data/README.md)。

@@ -5,7 +5,8 @@ import { readFile,mkdir } from 'node:fs/promises';
 import http from 'node:http';
 import { jstDate,midnight,makeRoute } from '../src/core.js';
 const source=await readFile(new URL('../dist/shinkansen-follow.user.js',import.meta.url),'utf8');
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+const browserPath=process.env.CHROME_PATH||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined);
+const browser=await chromium.launch({executablePath:browserPath,headless:true});
 const server=http.createServer((req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html><head><title>Geolocation test</title></head><body style="background:#e9eff2;font-family:system-ui;padding:36px"><h1>定位验证页面</h1><p>此页面使用浏览器原有的 Geolocation 调用方式。</p>'+(req.url==='/frame'?'':'<iframe src="/frame" hidden></iframe>')+'</body></html>');});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const url=`http://127.0.0.1:${server.address().port}`;
@@ -73,13 +74,27 @@ try{
   console.log('PASS prototype invocation and timeout semantics');
   const frame=page.frames().find(f=>f!==page.mainFrame());assert((await readPosition(frame)).coords);console.log('PASS iframe gets simulated coordinates');
   const second=await context.newPage();await second.goto(url);assert((await readPosition(second)).coords);
+  if(process.env.DOCS_SCREENSHOTS_DIR){
+    const previewDir=process.env.DOCS_SCREENSHOTS_DIR;
+    await mkdir(previewDir,{recursive:true});
+    await page.setViewportSize({width:1100,height:1400});
+    await page.locator('#shinkansen-follow-panel').screenshot({path:previewDir+'/following.png'});
+    await page.locator('#toggle').screenshot({path:previewDir+'/following-toggle.png'});
+    await page.setViewportSize({width:1100,height:920});
+  }
   await page.reload();assert((await readPosition(page)).coords);console.log('PASS new tab and reload retain chosen trip');
   await mkdir(new URL('../test-results/',import.meta.url),{recursive:true});
   await page.screenshot({path:new URL('../test-results/desktop.png',import.meta.url).pathname});
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:new URL('../test-results/mobile.png',import.meta.url).pathname});
   await page.locator('#start').click();assert.equal((await readPosition(page)).error,2);assert.equal((await readPosition(second)).error,2);console.log('PASS switch pauses across tabs and continues blocking');
   assert.equal(await page.locator('#start').getAttribute('aria-checked'),'false');
-  await page.locator('#start').click();assert((await readPosition(page)).coords);assert((await readPosition(second)).coords);
+  if(process.env.DOCS_SCREENSHOTS_DIR)await page.locator('#toggle').screenshot({path:process.env.DOCS_SCREENSHOTS_DIR+'/paused-toggle.png'});
+  await page.locator('#start').click();
+  await page.waitForFunction(()=>{
+    const button=document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#start');
+    return button.getAttribute('aria-checked')==='true' && !button.disabled;
+  });
+  assert((await readPosition(page)).coords);assert((await readPosition(second)).coords);
   assert.equal(await page.locator('#start').getAttribute('aria-checked'),'true');
   assert.equal(await page.locator('#state').textContent(),'東京 → 新横浜');
   console.log('PASS same switch resumes saved train and shows journey endpoints');

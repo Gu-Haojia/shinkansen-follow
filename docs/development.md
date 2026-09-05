@@ -2,7 +2,7 @@
 
 ## 构建
 
-使用支持 `node --test` 的 Node.js 环境。
+使用 Node.js 22。GitHub Actions 使用相同版本运行测试和构建。
 
 ```sh
 npm ci
@@ -48,13 +48,26 @@ shasum -a 256 -c SHA256SUMS.txt
 | `npm run test:browser` | 使用模拟 GM 接口和数据源验证浏览器完整流程 |
 | `npm run check:live` | 联网检查各线路当天时刻表、车次详情及 JR 运行列表 |
 
-浏览器测试依赖本机 Chrome，默认路径为 macOS 的 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`。其他路径通过 `CHROME_PATH` 指定：
+浏览器测试在 macOS 默认使用本机 Chrome，路径为 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`。Linux 默认使用 Playwright Chromium，首次运行前安装：
+
+```sh
+npx playwright install --with-deps chromium
+```
+
+其他浏览器路径通过 `CHROME_PATH` 指定：
 
 ```sh
 CHROME_PATH=/path/to/chrome npm run test:browser
 ```
 
 测试截图输出到 `test-results/`。`tests/maps-probe.js` 可在已安装脚本并开始跟随的网页控制台运行，记录两分钟 `watchPosition` 回调，结束后自动注销订阅。
+
+## 持续集成
+
+- **Tests**：运行单元测试与 Chromium 浏览器测试，数据源使用本地样本。
+- **Build**：构建用户脚本，检查 JavaScript 语法、SHA-256 和已提交产物是否一致。
+
+两个工作流在推送到 `main` 或提交 Pull Request 时执行。实时数据源检查按需在本地运行。
 
 ## 历史验证记录
 
