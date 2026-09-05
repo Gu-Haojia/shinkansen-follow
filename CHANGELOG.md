@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2](https://github.com/Gu-Haojia/shinkansen-follow/releases/tag/v0.6.2) - 2026-09-05
+
+- 新页面默认收起面板，点击「随行」后展开。
+- 面板按手机可见窗口调整宽高和位置，适配 Safari 工具栏、键盘和窗口缩放。
+- 内容超出窗口时在面板内滚动，折叠按钮保持可见。
+- 增大触屏控件，并加入 WebKit 窗口适配测试。
+
 ## [0.6.1](https://github.com/Gu-Haojia/shinkansen-follow/releases/tag/v0.6.1) - 2026-09-05
 
 - 原创代码采用 MIT 许可证，安装脚本内附许可证和轨道数据归属说明。

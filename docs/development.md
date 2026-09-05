@@ -64,10 +64,17 @@ CHROME_PATH=/path/to/chrome npm run test:browser
 
 ## 持续集成
 
-- **Tests**：运行单元测试与 Chromium 浏览器测试，数据源使用本地样本。
+- **Tests**：运行单元测试，以及 Chromium 和 WebKit 浏览器测试，数据源使用本地样本。
 - **Build**：构建用户脚本，检查 JavaScript 语法、SHA-256 和已提交产物是否一致。
 
 两个工作流在推送到 `main` 或提交 Pull Request 时执行。实时数据源检查按需在本地运行。
+
+本地运行 WebKit 测试：
+
+```sh
+npx playwright install webkit
+BROWSER_ENGINE=webkit npm run test:browser
+```
 
 ## 历史验证记录
 

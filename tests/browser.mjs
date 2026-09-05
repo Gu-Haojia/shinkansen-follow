@@ -1,16 +1,18 @@
 import { TRACK_DATA } from '../src/track-data.js';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import assert from 'node:assert/strict';
 import { readFile,mkdir } from 'node:fs/promises';
 import http from 'node:http';
 import { jstDate,midnight,makeRoute } from '../src/core.js';
 const source=await readFile(new URL('../dist/shinkansen-follow.user.js',import.meta.url),'utf8');
 const browserPath=process.env.CHROME_PATH||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined);
-const browser=await chromium.launch({executablePath:browserPath,headless:true});
-const server=http.createServer((req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html><head><title>Geolocation test</title></head><body style="background:#e9eff2;font-family:system-ui;padding:36px"><h1>定位验证页面</h1><p>此页面使用浏览器原有的 Geolocation 调用方式。</p>'+(req.url==='/frame'?'':'<iframe src="/frame" hidden></iframe>')+'</body></html>');});
+const browser=process.env.BROWSER_ENGINE==='webkit'
+  ?await webkit.launch({headless:true})
+  :await chromium.launch({executablePath:browserPath,headless:true});
+const server=http.createServer((req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Geolocation test</title></head><body style="background:#e9eff2;font-family:system-ui;padding:36px"><h1>定位验证页面</h1><p>此页面使用浏览器原有的 Geolocation 调用方式。</p>'+(req.url==='/frame'?'':'<iframe src="/frame" hidden></iframe>')+'</body></html>');});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const url=`http://127.0.0.1:${server.address().port}`;
-const context=await browser.newContext({viewport:{width:1100,height:920}});
+const context=await browser.newContext({viewport:{width:1100,height:920},...(process.env.BROWSER_ENGINE==='webkit'?{isMobile:true,hasTouch:true}:{})});
 const store=new Map();
 const day=jstDate(),base=midnight(day),minute=Math.floor((Date.now()-base)/60000);
 const hhmm=n=>String(Math.floor(n/60)*100+n%60).padStart(3,'0');
@@ -39,7 +41,11 @@ await context.addInitScript({content:`
   window.GM_registerMenuCommand=()=>{};
   window.GM_xmlhttpRequest=o=>window.__request(o.url).then(responseText=>o.onload({status:200,responseText,finalUrl:o.url}),o.onerror);
   const attach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){return attach.call(this,{...o,mode:'open'});};
-  for(const name of ['getCurrentPosition','watchPosition','clearWatch'])Object.defineProperty(Geolocation.prototype,name,{configurable:true,writable:true,value:function(){window.__nativeCalls++;throw new Error('REAL LOCATION WAS REQUESTED');}});
+  for(const name of ['getCurrentPosition','watchPosition','clearWatch']){
+    // A parent frame can install the guard before WebKit runs the child init script.
+    if(Object.getOwnPropertyDescriptor(Geolocation.prototype,name)?.configurable===false)continue;
+    Object.defineProperty(Geolocation.prototype,name,{configurable:true,writable:true,value:function(){window.__nativeCalls++;throw new Error('REAL LOCATION WAS REQUESTED');}});
+  }
   ${source}
 `});
 const errors=[];
@@ -48,7 +54,12 @@ const page=await context.newPage();
 const readPosition=p=>p.evaluate(()=>new Promise(resolve=>navigator.geolocation.getCurrentPosition(p=>resolve({coords:p.coords.toJSON()}),e=>resolve({error:e.code,message:e.message}))));
 try{
   await page.goto(url);
-  await page.locator('#guard').waitFor();
+  await page.locator('#guard').waitFor({state:'attached'});
+  assert.equal(await page.locator('article').isVisible(),false);
+  assert.equal(await page.locator('#toggle').getAttribute('aria-expanded'),'false');
+  await page.locator('#toggle').click();
+  assert.equal(await page.locator('article').isVisible(),true);
+  console.log('PASS new pages start collapsed and can expand');
   assert.equal((await readPosition(page)).error,2);
   console.log('PASS initial state blocks native location');
   await page.locator('#source').selectOption('schedule');
@@ -78,15 +89,23 @@ try{
     const previewDir=process.env.DOCS_SCREENSHOTS_DIR;
     await mkdir(previewDir,{recursive:true});
     await page.setViewportSize({width:1100,height:1400});
-    await page.locator('#shinkansen-follow-panel').screenshot({path:previewDir+'/following.png'});
+    await page.locator('article').screenshot({path:previewDir+'/following.png'});
     await page.locator('#toggle').screenshot({path:previewDir+'/following-toggle.png'});
     await page.setViewportSize({width:1100,height:920});
   }
-  await page.reload();assert((await readPosition(page)).coords);console.log('PASS new tab and reload retain chosen trip');
+  await page.reload();assert((await readPosition(page)).coords);
+  assert.equal(await page.locator('article').isVisible(),false);
+  await page.locator('#toggle').click();
+  console.log('PASS new tab and reload retain trip and start with panel collapsed');
   await mkdir(new URL('../test-results/',import.meta.url),{recursive:true});
   await page.screenshot({path:new URL('../test-results/desktop.png',import.meta.url).pathname});
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:new URL('../test-results/mobile.png',import.meta.url).pathname});
-  await page.locator('#start').click();assert.equal((await readPosition(page)).error,2);assert.equal((await readPosition(second)).error,2);console.log('PASS switch pauses across tabs and continues blocking');
+  await page.locator('#start').click();
+  await page.waitForFunction(()=>{
+    const button=document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#start');
+    return button.getAttribute('aria-checked')==='false' && !button.disabled;
+  });
+  assert.equal((await readPosition(page)).error,2);assert.equal((await readPosition(second)).error,2);console.log('PASS switch pauses across tabs and continues blocking');
   assert.equal(await page.locator('#start').getAttribute('aria-checked'),'false');
   if(process.env.DOCS_SCREENSHOTS_DIR)await page.locator('#toggle').screenshot({path:process.env.DOCS_SCREENSHOTS_DIR+'/paused-toggle.png'});
   await page.locator('#start').click();
@@ -106,4 +125,42 @@ try{
   assert.match((await readPosition(page)).message,/已无/);console.log('PASS missing train blocks location');
   for(const p of context.pages())for(const f of p.frames())assert.equal(await f.evaluate(()=>window.__nativeCalls),0);
   assert.deepEqual(errors,[]);console.log('PASS zero native geolocation calls; no browser exceptions');
+
+  // Safari's visible viewport can be smaller than its layout viewport.
+  const mobile=await context.newPage();
+  await mobile.setViewportSize({width:390,height:844});
+  await mobile.addInitScript(()=>{
+    const viewport=new EventTarget();
+    Object.assign(viewport,{width:390,height:510,offsetTop:85,offsetLeft:0});
+    Object.defineProperty(window,'visualViewport',{value:viewport});
+  });
+  await mobile.goto(url);
+  assert.equal(await mobile.locator('article').isVisible(),false);
+  await mobile.locator('#toggle').click();
+  const fits=()=>mobile.evaluate(()=>{
+    const root=document.querySelector('#shinkansen-follow-panel').shadowRoot;
+    const v=window.visualViewport;
+    return ['article','#toggle'].every(selector=>{
+      const b=root.querySelector(selector).getBoundingClientRect();
+      return b.top>=v.offsetTop && b.left>=v.offsetLeft && b.bottom<=v.offsetTop+v.height+.5 && b.right<=v.offsetLeft+v.width+.5;
+    });
+  });
+  assert(await fits(),'panel and toggle must fit Safari visible viewport');
+  await mobile.evaluate(()=>{
+    Object.assign(window.visualViewport,{width:320,height:280,offsetTop:180,offsetLeft:30});
+    window.visualViewport.dispatchEvent(new Event('resize'));
+    window.visualViewport.dispatchEvent(new Event('scroll'));
+  });
+  await mobile.waitForFunction(()=>{
+    const a=document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('article').getBoundingClientRect();
+    return a.height<280 && a.top>=180;
+  });
+  assert(await fits(),'panel must refit after keyboard, zoom or toolbar changes');
+  assert(await mobile.locator('article').evaluate(a=>a.scrollHeight>a.clientHeight),'overflow must scroll inside panel');
+  await mobile.locator('#toggle').click();
+  assert.equal(await mobile.locator('article').isVisible(),false);
+  assert.equal(await mobile.locator('#toggle').isVisible(),true);
+  assert(await mobile.evaluate(()=>document.elementFromPoint(60,240)!==document.getElementById('shinkansen-follow-panel')),'collapsed overlay must not intercept webpage input');
+  await mobile.screenshot({path:new URL('../test-results/mobile-collapsed.png',import.meta.url).pathname});
+  console.log('PASS visible viewport resize, offset, inner scrolling and collapsed toggle');
 }finally{await browser.close();server.close();}
