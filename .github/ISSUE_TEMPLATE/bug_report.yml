@@ -1,12 +1,12 @@
 name: 问题反馈
-description: 报告定位、车次查询或界面问题
+description: 报告定位、移动模式、车次查询或界面问题
 title: '[Bug] '
 body:
   - type: input
     id: environment
     attributes:
       label: 运行环境
-      description: 脚本版本、浏览器、脚本管理器与操作系统
+      description: 扩展版本、Chrome 版本与操作系统
     validations:
       required: true
   - type: input

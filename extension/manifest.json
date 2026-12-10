@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "新干线随行 · Shinkansen Follow",
+  "short_name": "新干线随行",
+  "version": "0.0.0",
+  "description": "选择日本新干线车次，沿内置铁路曲线推算位置，并通过 Chrome 调试接口覆盖标签页定位；可一键切换移动模式。",
+  "homepage_url": "https://github.com/Gu-Haojia/shinkansen-follow",
+  "minimum_chrome_version": "120",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "permissions": ["debugger", "storage", "alarms", "sidePanel"],
+  "host_permissions": ["https://transit.yahoo.co.jp/*", "https://traininfo.jr-central.co.jp/*"],
+  "background": { "service_worker": "src/background.js", "type": "module" },
+  "action": {
+    "default_title": "新干线随行",
+    "default_popup": "panel.html",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
+  },
+  "side_panel": { "default_path": "panel.html?view=side" }
+}

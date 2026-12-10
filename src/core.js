@@ -1,4 +1,5 @@
 import { TRACK_DATA } from './track-data.js';
+import { altitudeAt } from './elevation.js';
 export const MINUTE = 60000;
 export const JST = 9 * 60 * MINUTE;
 export const LIVE_TTL = 150000;
@@ -78,6 +79,74 @@ export function motion(f, durationSeconds) {
   if (t > 1 - r) return { progress: 1 - c * (1 - t) ** 2 / (2 * r), derivative: c * (1 - t) / r };
   return { progress: c * (t - r / 2), derivative: c };
 }
+// Train-like speed profile for one stop-to-stop run. Traction is constant up to a
+// base speed and power-limited above it (N700-class figures); braking is a steady
+// service rate. The cruise speed is solved so the run covers exactly `meters` in
+// `seconds`, which keeps every arrival on the timetable.
+const TRACTION=0.72, BASE_SPEED=25, BRAKING=0.5, SPEED_CEILING=100;
+const accelTime=v=>v<=BASE_SPEED?v/TRACTION:BASE_SPEED/TRACTION+(v*v-BASE_SPEED**2)/(2*TRACTION*BASE_SPEED);
+const accelDistance=v=>v<=BASE_SPEED?v*v/(2*TRACTION):BASE_SPEED**2/(2*TRACTION)+(v**3-BASE_SPEED**3)/(3*TRACTION*BASE_SPEED);
+const accelSpeedAt=t=>t<=BASE_SPEED/TRACTION?TRACTION*t:Math.sqrt(BASE_SPEED**2+2*TRACTION*BASE_SPEED*(t-BASE_SPEED/TRACTION));
+function seeded(seed){
+  let h=2166136261;for(const c of String(seed))h=Math.imul(h^c.charCodeAt(0),16777619);
+  return ()=>{h=Math.imul(h^(h>>>15),2246822507);h=Math.imul(h^(h>>>13),3266489909);h^=h>>>16;return (h>>>0)/4294967296;};
+}
+// Cruise wander: gradients, curve limits and the driver chasing the ATC ceiling, then a
+// faint fast ripple. Each wave completes whole cycles within the cruise, so it starts and
+// ends at the solved speed and adds no distance.
+const WAVES=[[240,.022],[95,.012],[41,.006],[11,.002]];
+const profiles=new Map();
+function sectionProfile(meters,seconds,seed){
+  const key=meters+'|'+seconds+'|'+seed;
+  if(profiles.has(key))return profiles.get(key);
+  let profile=null;
+  if(meters>0 && seconds>0){
+    const covered=v=>accelDistance(v)+v*v/(2*BRAKING)+v*(seconds-accelTime(v)-v/BRAKING);
+    let lo=0,hi=SPEED_CEILING;
+    // Above this speed there is no time left to cruise.
+    for(let n=0;n<50;n++){const mid=(lo+hi)/2;if(accelTime(mid)+mid/BRAKING<seconds)lo=mid;else hi=mid;}
+    const limit=lo;
+    if(covered(limit)>=meters){
+      lo=0;hi=limit;
+      for(let n=0;n<60;n++){const mid=(lo+hi)/2;if(covered(mid)<meters)lo=mid;else hi=mid;}
+      const cruise=(lo+hi)/2,rise=accelTime(cruise),fall=cruise/BRAKING,hold=seconds-rise-fall,random=seeded(seed);
+      const waves=WAVES.map(([period,amplitude])=>({cycles:Math.round(hold/(period*(.8+.4*random()))),amplitude:amplitude*(.6+.8*random())*(random()<.5?-1:1)})).filter(w=>w.cycles>0);
+      profile={cruise,rise,fall,hold,riseMeters:accelDistance(cruise),waves};
+    }
+  }
+  if(profiles.size>200)profiles.clear();
+  profiles.set(key,profile);return profile;
+}
+// Same contract as motion(): progress and its derivative over the normalized run.
+// Runs the timetable makes physically impossible fall back to the plain trapezoid.
+export function sectionMotion(f,seconds,meters,seed=''){
+  const p=sectionProfile(meters,seconds,seed);
+  if(!p)return motion(f,seconds);
+  const t=clamp(f,0,1)*seconds,scale=seconds/meters;
+  if(t<p.rise){
+    const v=accelSpeedAt(t);
+    return {progress:accelDistance(v)/meters,derivative:v*scale};
+  }
+  if(t>seconds-p.fall){
+    const left=seconds-t;
+    return {progress:1-BRAKING*left*left/(2*meters),derivative:BRAKING*left*scale};
+  }
+  const u=p.hold>0?(t-p.rise)/p.hold:0;
+  let wander=0,drift=0;
+  for(const w of p.waves){const angle=2*Math.PI*w.cycles*u;wander+=w.amplitude*Math.sin(angle);drift+=w.amplitude*(1-Math.cos(angle))/(2*Math.PI*w.cycles);}
+  return {progress:(p.riseMeters+p.cruise*p.hold*(u+drift))/meters,derivative:p.cruise*(1+wander)*scale};
+}
+const sectionSeed=(trip,a,b)=>`${trip.name||''}|${a.name}|${b.name}`;
+// Planned speed (m/s) across the run that ends at stop `nextIndex`, for display.
+export function speedCurve(trip,nextIndex,samples=60){
+  const a=trip.stops[nextIndex-1],b=trip.stops[nextIndex];
+  if(!a||!b)return [];
+  const seconds=(b.arrival-a.departure)/1000,meters=b.meters-a.meters;
+  return Array.from({length:samples+1},(_,i)=>{
+    const m=sectionMotion(i/samples,seconds,meters,sectionSeed(trip,a,b));
+    return {fraction:i/samples,progress:m.progress,speed:meters/seconds*m.derivative};
+  });
+}
 export function schedulePosition(trip, now) {
   const stops = trip.stops, first = stops[0], last = stops.at(-1);
   if (now < first.departure || now > last.arrival) return null;
@@ -86,14 +155,14 @@ export function schedulePosition(trip, now) {
     if (now >= a.arrival && now < a.departure) return { meters:a.meters, speed:0, section:`${a.name} 停站`, phase:'dwell', currentIndex:i, nextIndex:i };
     if (b && now >= a.departure && now < b.arrival) {
       const sec = (b.arrival - a.departure) / 1000;
-      const m = motion((now - a.departure) / (sec * 1000), sec);
+      const m = sectionMotion((now - a.departure) / (sec * 1000), sec, b.meters - a.meters, sectionSeed(trip, a, b));
       return { meters:a.meters+(b.meters-a.meters)*m.progress, speed:(b.meters-a.meters)/sec*m.derivative, section:`${a.name} → ${b.name}`, phase:'running', currentIndex:null, nextIndex:i+1 };
     }
   }
   return { meters:last.meters, speed:0, section:`${last.name} 到站`, phase:'arrived', currentIndex:stops.length-1, nextIndex:stops.length-1 };
 }
 // Convert a point on the saved route back to its timetable time, using the
-// inverse of the same acceleration profile used by schedulePosition.
+// inverse of the same speed profile used by schedulePosition.
 function scheduleTimeAt(trip,meters,boundary){
   const stop=trip.stops.find(s=>Math.abs(s.meters-meters)<.001);
   if(stop)return boundary==='departure'?stop.departure:stop.arrival;
@@ -102,7 +171,7 @@ function scheduleTimeAt(trip,meters,boundary){
     if(meters>a.meters && meters<b.meters){
       const duration=b.arrival-a.departure,target=(meters-a.meters)/(b.meters-a.meters);
       let lo=0,hi=1;
-      for(let n=0;n<40;n++){const mid=(lo+hi)/2;if(motion(mid,duration/1000).progress<target)lo=mid;else hi=mid;}
+      for(let n=0;n<40;n++){const mid=(lo+hi)/2;if(sectionMotion(mid,duration/1000,b.meters-a.meters,sectionSeed(trip,a,b)).progress<target)lo=mid;else hi=mid;}
       return a.departure+(lo+hi)/2*duration;
     }
   }
@@ -153,7 +222,7 @@ export function estimate(trip, localNow = Date.now()) {
     const live=trip.live,a=trip.waypoints.find(w=>w.name===live.from),b=trip.waypoints.find(w=>w.name===live.to);
     accuracy=live.atStation && p.phase==='dwell' && trip.stops[p.currentIndex]?.name===live.from?1000:Math.max(10000,Math.abs(b.meters-a.meters));
   }
-  const coords = { ...pointAt(trip.route, meters), accuracy, speed, altitude: null, altitudeAccuracy: null };
-  if (!speed) coords.heading = null;
+  // Heading is the track bearing even at a platform: the train still faces down the line.
+  const coords = { ...pointAt(trip.route, meters), accuracy, speed, altitude: altitudeAt(trip.waypoints, meters), altitudeAccuracy: null };
   return { coords, timestamp: localNow, section, progress: meters / trip.route.length, mode: trip.mode, timing:p };
 }

@@ -1,33 +1,5 @@
-name: Build
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-
-jobs:
-  build:
-    name: Userscript and checksum
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: '22'
       - run: npm run build
-      - run: node --check dist/shinkansen-follow.user.js
-      - run: sha256sum -c SHA256SUMS.txt
-        working-directory: dist
-      - name: Verify committed build is current
-        run: git diff --exit-code -- dist/
+      - name: Check manifest and module syntax
+        run: |
+          node -e "const m=require('./dist/extension/manifest.json');if(m.version!==require('./package.json').version)process.exit(1)"
+          for f in dist/extension/src/*.js; do node --check "$f"; done

@@ -1,166 +1,182 @@
-import { TRACK_DATA } from '../src/track-data.js';
-import { chromium, webkit } from 'playwright';
+// End-to-end check in real Chromium: loads the built extension, follows a sample train from
+// local fixtures, and reads the result back through the page's own Geolocation API.
+import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
-import { readFile,mkdir } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import http from 'node:http';
-import { jstDate,midnight,makeRoute } from '../src/core.js';
-const source=await readFile(new URL('../dist/shinkansen-follow.user.js',import.meta.url),'utf8');
-const browserPath=process.env.CHROME_PATH||(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':undefined);
-const browser=process.env.BROWSER_ENGINE==='webkit'
-  ?await webkit.launch({headless:true})
-  :await chromium.launch({executablePath:browserPath,headless:true});
-const server=http.createServer((req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Geolocation test</title></head><body style="background:#e9eff2;font-family:system-ui;padding:36px"><h1>定位验证页面</h1><p>此页面使用浏览器原有的 Geolocation 调用方式。</p>'+(req.url==='/frame'?'':'<iframe src="/frame" hidden></iframe>')+'</body></html>');});
+import { jstDate,midnight } from '../src/core.js';
+
+const extension=fileURLToPath(new URL('../dist/extension',import.meta.url));
+const results=fileURLToPath(new URL('../test-results/',import.meta.url));
+const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Geolocation test</title></head><body style="background:#e9eff2;font-family:system-ui;padding:24px"><h1>定位验证页面</h1><p>此页面使用浏览器原有的 Geolocation 接口。</p></body></html>');});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-const url=`http://127.0.0.1:${server.address().port}`;
-const context=await browser.newContext({viewport:{width:1100,height:920},...(process.env.BROWSER_ENGINE==='webkit'?{isMobile:true,hasTouch:true}:{})});
-const store=new Map();
+const url=`http://127.0.0.1:${server.address().port}/`;
+
+// Branded Chrome no longer accepts --load-extension, so this runs in Playwright's Chromium.
+// Branded Chrome ignores --load-extension, so with CHROME_PATH pointing at one the extension is
+// installed through the DevTools protocol instead; Playwright's Chromium takes the flag.
+const branded=/Google Chrome(?! for Testing)/.test(process.env.CHROME_PATH||'');
+const context=await chromium.launchPersistentContext('',{
+  ...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chromium'}),headless:!process.env.HEADED,viewport:null,
+  ...(branded?{ignoreDefaultArgs:['--disable-extensions'],args:['--enable-unsafe-extension-debugging','--window-size=1100,900']}
+    :{args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`,'--window-size=1100,900']}),
+});
+if(branded)await (await context.browser().newBrowserCDPSession()).send('Extensions.loadUnpacked',{path:extension});
+console.log('Browser',context.browser()?.version()||'');
 const day=jstDate(),base=midnight(day),minute=Math.floor((Date.now()-base)/60000);
 const hhmm=n=>String(Math.floor(n/60)*100+n%60).padStart(3,'0');
 const coords={'東京':[139.767,35.681],'品川':[139.738,35.628],'新横浜':[139.617,35.507]};
-const json=p=>`<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({props:{pageProps:{serverTimer:Date.now(),...p}}})}</script>`;
-await context.exposeBinding('__gmGet',(_s,key,fallback)=>store.has(key)?store.get(key):fallback);
-await context.exposeBinding('__gmSet',async(_s,key,value)=>{
-  const old=store.get(key);store.set(key,value);
-  for(const page of context.pages())for(const frame of page.frames())await frame.evaluate(({key,old,value})=>{for(const cb of window.__listeners?.[key]||[])cb(key,old,value,true);},{key,old,value}).catch(()=>{});
-});
-await context.exposeBinding('__request',async(_s,address)=>{
+const next=p=>`<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({props:{pageProps:{serverTimer:Date.now(),...p}}})}</script>`;
+function fixture(address){
   const u=new URL(address);
   if(u.pathname.includes('station/search')){
     const name=u.searchParams.get('q'),coordinate=coords[name];assert(coordinate,'unexpected station '+name);
-    return json({lipData:{stationFeatures:[{Name:name,Geometry:[{Type:'point',Coordinates:coordinate}],TransitSearchInfo:{Detail:{StationId:{'東京':'1','品川':'2','新横浜':'3'}[name],StationInfo:{RailGroup:[{RailName:'ＪＲ東海道新幹線',RailId:'100',Direction:'新横浜'}]}}}}]}});
+    return next({lipData:{stationFeatures:[{Name:name,Geometry:[{Type:'point',Coordinates:coordinate}],TransitSearchInfo:{Detail:{StationId:{'東京':'1','品川':'2','新横浜':'3'}[name],StationInfo:{RailGroup:[{RailName:'ＪＲ東海道新幹線',RailId:'100',Direction:'新横浜'}]}}}}]}});
   }
-  if(u.pathname==='/timetable/1/100')return json({timetableItem:{railName:'ＪＲ東海道新幹線',driveDayKind:'2',master:{destination:[{id:'1',name:'新横浜'}]},hourTimeTable:[{hour:String(Math.floor((minute-20)/60)),minTimeTable:[{minute:String((minute-20)%60),trainName:'のぞみ123号',trainId:'123',destinationId:'1'}]}]}});
-  if(u.pathname==='/timetable/1/100/123')return json({timetableStationTrainResult:{timetable:{displayName:'新幹線 のぞみ123号',driveComment:'',stopStation:[{stationName:'東京',stationCode:'1',arrivalTime:null,departureTime:hhmm(minute-20)},{stationName:'品川',stationCode:'2',arrivalTime:hhmm(minute-14),departureTime:hhmm(minute-13)},{stationName:'新横浜',stationCode:'3',arrivalTime:hhmm(minute+20),departureTime:null}]}}});
-  if(u.pathname.endsWith('train_location_info.json'))return JSON.stringify({trainLocationInfo:{datetime:Date.now()/1000,atStation:{bounds:{1:[],2:[]}},betweenStation:{bounds:{1:[],2:[{station:'2',trains:[{train:'6',trainNumber:'123',delay:0}]}]}}}});
+  if(u.pathname==='/timetable/1/100')return next({timetableItem:{railName:'ＪＲ東海道新幹線',driveDayKind:'2',master:{destination:[{id:'1',name:'新横浜'}]},hourTimeTable:[{hour:String(Math.floor((minute-13)/60)),minTimeTable:[{minute:String((minute-13)%60),trainName:'のぞみ123号',trainId:'123',destinationId:'1'}]}]}});
+  if(u.pathname==='/timetable/1/100/123')return next({timetableStationTrainResult:{timetable:{displayName:'新幹線 のぞみ123号',driveComment:'',stopStation:[{stationName:'東京',stationCode:'1',arrivalTime:null,departureTime:hhmm(minute-13)},{stationName:'品川',stationCode:'2',arrivalTime:hhmm(minute-6),departureTime:hhmm(minute-5)},{stationName:"新横浜",stationCode:'3',arrivalTime:hhmm(minute+6),departureTime:null}]}}});
   throw new Error('Unexpected network URL '+address);
+}
+await context.route(/transit\.yahoo\.co\.jp|traininfo\.jr-central\.co\.jp/,route=>{
+  try{route.fulfill({status:200,contentType:'text/html; charset=utf-8',body:fixture(route.request().url())});}
+  catch(e){console.error(e.message);route.abort();}
 });
-await context.addInitScript({content:`
-  window.__listeners={};window.__nativeCalls=0;window.unsafeWindow=window;
-  window.GM_getValue=(k,d)=>window.__gmGet(k,d);window.GM_setValue=(k,v)=>window.__gmSet(k,v);
-  window.GM_addValueChangeListener=(k,fn)=>(window.__listeners[k]??=[]).push(fn);
-  window.GM_registerMenuCommand=()=>{};
-  window.GM_xmlhttpRequest=o=>window.__request(o.url).then(responseText=>o.onload({status:200,responseText,finalUrl:o.url}),o.onerror);
-  const attach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){return attach.call(this,{...o,mode:'open'});};
-  for(const name of ['getCurrentPosition','watchPosition','clearWatch']){
-    // A parent frame can install the guard before WebKit runs the child init script.
-    if(Object.getOwnPropertyDescriptor(Geolocation.prototype,name)?.configurable===false)continue;
-    Object.defineProperty(Geolocation.prototype,name,{configurable:true,writable:true,value:function(){window.__nativeCalls++;throw new Error('REAL LOCATION WAS REQUESTED');}});
-  }
-  ${source}
-`});
+await context.grantPermissions(['geolocation'],{origin:new URL(url).origin});
+
+const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
+const id=new URL(worker.url()).host;
 const errors=[];
 context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
-const page=await context.newPage();
-const readPosition=p=>p.evaluate(()=>new Promise(resolve=>navigator.geolocation.getCurrentPosition(p=>resolve({coords:p.coords.toJSON()}),e=>resolve({error:e.code,message:e.message}))));
-try{
-  await page.goto(url);
-  await page.locator('#guard').waitFor({state:'attached'});
-  assert.equal(await page.locator('article').isVisible(),false);
-  assert.equal(await page.locator('#toggle').getAttribute('aria-expanded'),'false');
-  await page.locator('#toggle').click();
-  assert.equal(await page.locator('article').isVisible(),true);
-  console.log('PASS new pages start collapsed and can expand');
-  assert.equal((await readPosition(page)).error,2);
-  console.log('PASS initial state blocks native location');
-  await page.locator('#source').selectOption('schedule');
-  await page.locator('#directions').click();
-  await page.waitForFunction(()=>document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#direction').value==='100');
-  await page.locator('#load').click();
-  await page.locator('#trains option[value="1/100/123"]').waitFor({state:'attached'});
-  await page.locator('#trains').selectOption('1/100/123');
-  assert.equal(await page.locator('#prepare').count(),0);
-  await page.waitForFunction(()=>!document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#start').disabled);
-  await page.locator('#start').click();
-  await page.waitForFunction(()=>document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#active').textContent==='のぞみ123号');
-  const first=await readPosition(page);assert(first.coords.latitude>35 && first.coords.latitude<36);
-  console.log('PASS one click fetches timetable, builds route and starts following');
-  const watcher=await page.evaluate(()=>new Promise(resolve=>{
-    let count=0;const samples=[];const id=navigator.geolocation.watchPosition(p=>{
-      samples.push(p.coords.longitude);if(++count===2){navigator.geolocation.clearWatch(id);setTimeout(()=>resolve({count,samples}),1200);}
-    },e=>resolve({error:e.message}));
-  }));
-  assert.equal(watcher.count,2);assert.notEqual(watcher.samples[0],watcher.samples[1]);console.log('PASS watchPosition moves and clearWatch stops callbacks');
-  const proto=await page.evaluate(()=>new Promise(resolve=>Geolocation.prototype.getCurrentPosition.call(navigator.geolocation,p=>resolve(p.coords.latitude))));assert(proto>35);
-  assert.equal((await page.evaluate(()=>new Promise(resolve=>navigator.geolocation.getCurrentPosition(()=>resolve(0),e=>resolve(e.code),{timeout:0})))),3);
-  console.log('PASS prototype invocation and timeout semantics');
-  const frame=page.frames().find(f=>f!==page.mainFrame());assert((await readPosition(frame)).coords);console.log('PASS iframe gets simulated coordinates');
-  const second=await context.newPage();await second.goto(url);assert((await readPosition(second)).coords);
-  if(process.env.DOCS_SCREENSHOTS_DIR){
-    const previewDir=process.env.DOCS_SCREENSHOTS_DIR;
-    await mkdir(previewDir,{recursive:true});
-    await page.setViewportSize({width:1100,height:1400});
-    await page.locator('article').screenshot({path:previewDir+'/following.png'});
-    await page.locator('#toggle').screenshot({path:previewDir+'/following-toggle.png'});
-    await page.setViewportSize({width:1100,height:920});
-  }
-  await page.reload();assert((await readPosition(page)).coords);
-  assert.equal(await page.locator('article').isVisible(),false);
-  await page.locator('#toggle').click();
-  console.log('PASS new tab and reload retain trip and start with panel collapsed');
-  await mkdir(new URL('../test-results/',import.meta.url),{recursive:true});
-  await page.screenshot({path:new URL('../test-results/desktop.png',import.meta.url).pathname});
-  await page.setViewportSize({width:390,height:844});await page.screenshot({path:new URL('../test-results/mobile.png',import.meta.url).pathname});
-  await page.locator('#start').click();
-  await page.waitForFunction(()=>{
-    const button=document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#start');
-    return button.getAttribute('aria-checked')==='false' && !button.disabled;
-  });
-  assert.equal((await readPosition(page)).error,2);assert.equal((await readPosition(second)).error,2);console.log('PASS switch pauses across tabs and continues blocking');
-  assert.equal(await page.locator('#start').getAttribute('aria-checked'),'false');
-  if(process.env.DOCS_SCREENSHOTS_DIR)await page.locator('#toggle').screenshot({path:process.env.DOCS_SCREENSHOTS_DIR+'/paused-toggle.png'});
-  await page.locator('#start').click();
-  await page.waitForFunction(()=>{
-    const button=document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#start');
-    return button.getAttribute('aria-checked')==='true' && !button.disabled;
-  });
-  assert((await readPosition(page)).coords);assert((await readPosition(second)).coords);
-  assert.equal(await page.locator('#start').getAttribute('aria-checked'),'true');
-  assert.equal(await page.locator('#state').textContent(),'東京 → 新横浜');
-  console.log('PASS same switch resumes saved train and shows journey endpoints');
-  // An older official report now continues along the saved timetable.
-  const route=makeRoute([[139,35],[140,35]]),now=Date.now();
-  const stale={active:true,trip:{geometrySource:TRACK_DATA.meta.id,id:'stale',name:'test',mode:'live',clockOffset:0,loadedAt:now,route,waypoints:[{name:'A',meters:0},{name:'B',meters:route.length}],stops:[{name:'A',arrival:now-600000,departure:now-600000,meters:0},{name:'B',arrival:now+600000,departure:now+600000,meters:route.length}],live:{from:'A',to:'B',atStation:false,observedAt:now-200000,delay:0}}};
-  await page.evaluate(s=>GM_setValue('shinkansen-session-v1',s),stale);assert((await readPosition(page)).coords);console.log('PASS older live report continues timetable projection');
-  await page.evaluate(s=>GM_setValue('shinkansen-session-v1',{...s,trip:{...s.trip,live:{missing:true,observedAt:Date.now()}}}),stale);
-  assert.match((await readPosition(page)).message,/已无/);console.log('PASS missing train blocks location');
-  for(const p of context.pages())for(const f of p.frames())assert.equal(await f.evaluate(()=>window.__nativeCalls),0);
-  assert.deepEqual(errors,[]);console.log('PASS zero native geolocation calls; no browser exceptions');
+const readPosition=p=>p.evaluate(()=>new Promise(resolve=>navigator.geolocation.getCurrentPosition(p=>resolve({coords:p.coords.toJSON()}),e=>resolve({error:e.code,message:e.message}),{maximumAge:0,timeout:5000})));
+// Tabs the extension is emulating. Playwright's own CDP session makes getTargets() useless here.
+const attached=()=>worker.evaluate(async()=>Object.keys((await chrome.storage.session.get('shinkansen-tabs-v1'))['shinkansen-tabs-v1']||{}).length);
+const owns=tabId=>worker.evaluate(tabId=>chrome.debugger.sendCommand({tabId},'Runtime.evaluate',{expression:'1'}).then(()=>true,()=>false),tabId);
+const until=async(fn,what)=>{for(let i=0;i<50;i++){if(await fn())return;await new Promise(r=>setTimeout(r,100));}assert.fail('timed out: '+what);};
+const checked=(panel,selector)=>panel.locator(selector).getAttribute('aria-checked');
 
-  // Safari's visible viewport can be smaller than its layout viewport.
-  const mobile=await context.newPage();
-  await mobile.setViewportSize({width:390,height:844});
-  await mobile.addInitScript(()=>{
-    const viewport=new EventTarget();
-    Object.assign(viewport,{width:390,height:510,offsetTop:85,offsetLeft:0});
-    Object.defineProperty(window,'visualViewport',{value:viewport});
+try{
+  const page=context.pages()[0]||await context.newPage();
+  await page.goto(url);await page.bringToFront();
+  const tabId=await worker.evaluate(async()=>(await chrome.tabs.query({active:true,lastFocusedWindow:true}))[0].id);
+  const desktopUA=await page.evaluate(()=>navigator.userAgent),desktopWidth=await page.evaluate(()=>innerWidth);
+  const panel=await context.newPage();
+  await panel.goto(`chrome-extension://${id}/panel.html?view=side&tabId=${tabId}`);
+  await panel.locator('#guard').filter({hasText:'此标签页未接管'}).waitFor();
+  assert.equal(await attached(),0);assert.equal(await owns(tabId),false);
+  console.log('PASS panel opens for the target tab; nothing is attached before the user acts');
+
+  await panel.locator('[data-source="schedule"]').click();
+  await panel.locator('#directions').click();
+  await panel.waitForFunction(()=>document.querySelector('#direction').value==='100');
+  await panel.locator('#load').click();
+  await panel.locator('#trains [data-key="1/100/123"]').click();
+  assert.equal(await panel.locator('#trains [aria-selected="true"]').count(),1);
+  await mkdir(results,{recursive:true});
+  await panel.setViewportSize({width:380,height:900});
+  await panel.screenshot({path:results+'picker.png',fullPage:true});
+  await panel.locator('#start:not([disabled])').click();
+  await panel.locator('#active').filter({hasText:'のぞみ123号'}).waitFor();
+  await until(async()=>await checked(panel,'#geo')==='true','location switch on');
+  assert.equal(await attached(),1);assert.equal(await owns(tabId),true);
+  assert.equal(await panel.locator('#picker').getAttribute('open'),null);
+  assert.match(await panel.locator('#speed-line').getAttribute('d'),/^M0\.0 55\.0L/);
+  assert.match(await panel.locator('#speed-peak').textContent(),/^最高 \d+ km\/h$/);
+  const first=await readPosition(page);
+  assert(first.coords,'expected coordinates, got '+JSON.stringify(first));
+  assert(first.coords.latitude>35.4 && first.coords.latitude<35.7 && first.coords.longitude>139.5 && first.coords.longitude<139.8);
+  assert(first.coords.accuracy>=8 && first.coords.accuracy<=25,'accuracy '+first.coords.accuracy);
+  for(const key of ['heading','speed','altitude','altitudeAccuracy'])assert(Number.isFinite(first.coords[key]),key+' missing: '+JSON.stringify(first.coords));
+  console.log('PASS one click follows the train and the debugger override reaches the page');
+
+  const watch=await page.evaluate(()=>new Promise(resolve=>{
+    const seen=[],errors=[];const id=navigator.geolocation.watchPosition(p=>{
+      seen.push(p.coords.longitude);if(seen.length===4){navigator.geolocation.clearWatch(id);setTimeout(()=>resolve({seen,errors}),600);}
+    },e=>errors.push(e.code));
+  }));
+  assert(new Set(watch.seen).size>2,'watchPosition should move: '+watch.seen);
+  assert.deepEqual(watch.errors,[],'override updates must not surface as watch errors');
+  const polled=await page.evaluate(async()=>{
+    const id=navigator.geolocation.watchPosition(()=>{},()=>{}),results=[];
+    for(let i=0;i<8;i++){
+      results.push(await new Promise(resolve=>navigator.geolocation.getCurrentPosition(p=>resolve(p.coords.longitude),e=>resolve('error '+e.code),{maximumAge:0,timeout:4000})));
+      await new Promise(r=>setTimeout(r,650));
+    }
+    navigator.geolocation.clearWatch(id);return results;
   });
-  await mobile.goto(url);
-  assert.equal(await mobile.locator('article').isVisible(),false);
-  await mobile.locator('#toggle').click();
-  const fits=()=>mobile.evaluate(()=>{
-    const root=document.querySelector('#shinkansen-follow-panel').shadowRoot;
-    const v=window.visualViewport;
-    return ['article','#toggle'].every(selector=>{
-      const b=root.querySelector(selector).getBoundingClientRect();
-      return b.top>=v.offsetTop && b.left>=v.offsetLeft && b.bottom<=v.offsetTop+v.height+.5 && b.right<=v.offsetLeft+v.width+.5;
-    });
+  assert(polled.every(Number.isFinite),'one-shot requests beside a watch: '+polled);assert(new Set(polled).size>4);
+  console.log('PASS watchPosition receives moving coordinates without spurious errors');
+  console.log('PASS fresh one-shot requests keep succeeding while the override updates');
+  const looks=await page.evaluate(()=>{
+    const source=Function.prototype.toString,proto=Geolocation.prototype,frame=document.body.appendChild(document.createElement('iframe'));
+    const report={symbols:Object.getOwnPropertySymbols(proto).map(String),keys:Object.getOwnPropertyNames(proto).sort().join(),
+      toString:[source.call(source),source.toString(),String(source.name),source.length].join('|'),
+      toStringAttributes:JSON.stringify({...Object.getOwnPropertyDescriptor(Function.prototype,'toString'),value:0}),
+      // A fresh frame's untouched toString is the page's best lie detector.
+      viaFrame:frame.contentWindow.Function.prototype.toString.call(proto.watchPosition)};
+    for(const name of ['getCurrentPosition','watchPosition','clearWatch']){
+      const fn=proto[name],d=Object.getOwnPropertyDescriptor(proto,name);
+      report[name]=[source.call(fn),fn.toString(),String(fn),fn.name,fn.length,d.writable,d.enumerable,d.configurable,typeof fn,'prototype' in fn].join('|');
+    }
+    try{proto.watchPosition.call({},()=>{});report.illegal='no throw';}catch(e){report.illegal=e.constructor.name+': '+e.message;}
+    try{navigator.geolocation.watchPosition();report.missing='no throw';}catch(e){report.missing=e.constructor.name+': '+e.message;}
+    frame.remove();return report;
   });
-  assert(await fits(),'panel and toggle must fit Safari visible viewport');
-  await mobile.evaluate(()=>{
-    Object.assign(window.visualViewport,{width:320,height:280,offsetTop:180,offsetLeft:30});
-    window.visualViewport.dispatchEvent(new Event('resize'));
-    window.visualViewport.dispatchEvent(new Event('scroll'));
-  });
-  await mobile.waitForFunction(()=>{
-    const a=document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('article').getBoundingClientRect();
-    return a.height<280 && a.top>=180;
-  });
-  assert(await fits(),'panel must refit after keyboard, zoom or toolbar changes');
-  assert(await mobile.locator('article').evaluate(a=>a.scrollHeight>a.clientHeight),'overflow must scroll inside panel');
-  await mobile.locator('#toggle').click();
-  assert.equal(await mobile.locator('article').isVisible(),false);
-  assert.equal(await mobile.locator('#toggle').isVisible(),true);
-  assert(await mobile.evaluate(()=>document.elementFromPoint(60,240)!==document.getElementById('shinkansen-follow-panel')),'collapsed overlay must not intercept webpage input');
-  await mobile.screenshot({path:new URL('../test-results/mobile-collapsed.png',import.meta.url).pathname});
-  console.log('PASS visible viewport resize, offset, inner scrolling and collapsed toggle');
-}finally{await browser.close();server.close();}
+  for(const name of ['getCurrentPosition','watchPosition','clearWatch']){
+    const native=`function ${name}() { [native code] }`;
+    assert.equal(looks[name],[native,native,native,name,1,true,true,true,'function',false].join('|'));
+  }
+  assert.deepEqual(looks.symbols,['Symbol(Symbol.toStringTag)']);assert.equal(looks.keys,'clearWatch,constructor,getCurrentPosition,watchPosition');
+  assert.equal(looks.toString,'function toString() { [native code] }|function toString() { [native code] }|toString|0');
+  assert.equal(looks.toStringAttributes,'{"value":0,"writable":true,"enumerable":false,"configurable":true}');
+  assert.match(looks.illegal,/^TypeError: Illegal invocation/);assert.match(looks.missing,/^TypeError: .*1 argument required/);
+  assert.equal(looks.viaFrame,'function watchPosition() { [native code] }');
+  console.log('PASS geolocation methods still look and fail like the native ones, also from another frame');
+
+  await page.reload();assert((await readPosition(page)).coords);
+  console.log('PASS override survives a reload');
+
+  if(process.env.DOCS_SCREENSHOTS_DIR){
+    await mkdir(process.env.DOCS_SCREENSHOTS_DIR,{recursive:true});
+    await panel.setViewportSize({width:380,height:900});
+    await panel.locator('main').screenshot({path:process.env.DOCS_SCREENSHOTS_DIR+'/following.png'});
+  }
+  await panel.screenshot({path:results+'panel.png',fullPage:true});
+
+  await panel.locator('#mobile').click();
+  await until(async()=>await checked(panel,'#mobile')==='true','mobile switch on');
+  await until(()=>page.evaluate(()=>navigator.userAgent.includes('Android')).catch(()=>false),'mobile user agent after reload');
+  const mobile=await page.evaluate(()=>({width:innerWidth,touch:navigator.maxTouchPoints,hints:navigator.userAgentData?.mobile,coarse:matchMedia('(pointer:coarse)').matches}));
+  assert.deepEqual(mobile,{width:412,touch:5,hints:true,coarse:true});
+  assert((await readPosition(page)).coords);assert.equal(await attached(),1);
+  await page.screenshot({path:results+'mobile-mode.png'});
+  console.log('PASS mobile mode switches UA, client hints, viewport and touch while location keeps following');
+
+  await panel.locator('#start').click();
+  await panel.locator('#start[aria-checked="false"]:not([disabled])').waitFor();
+  await until(async()=>(await readPosition(page)).error===2,'paused tab reports unavailable');
+  console.log('PASS pause reports position unavailable instead of the real location');
+  await panel.locator('#start').click();
+  await panel.locator('#start[aria-checked="true"]:not([disabled])').waitFor();
+  await until(async()=>!!(await readPosition(page)).coords,'resumed coordinates');
+  console.log('PASS the same switch resumes the saved train');
+
+  await panel.locator('#mobile').click();
+  await until(async()=>await checked(panel,'#mobile')==='false','mobile switch off');
+  await until(()=>page.evaluate(ua=>navigator.userAgent===ua,desktopUA).catch(()=>false),'desktop user agent restored');
+  assert.equal(await page.evaluate(()=>innerWidth),desktopWidth);assert.equal(await attached(),1);
+  console.log('PASS leaving mobile mode restores the desktop identity and keeps the session');
+
+  await panel.locator('#geo').click();
+  await until(async()=>await checked(panel,'#geo')==='false','location switch off');
+  await until(async()=>await attached()===0 && !(await owns(tabId)),'debugger detached');
+  await panel.locator('#guard').filter({hasText:'此标签页未接管'}).waitFor();
+  console.log('PASS switching everything off detaches the debugger');
+
+  await panel.locator('#geo').click();
+  await until(async()=>await attached()===1,'re-attached');
+  await page.close();
+  await until(async()=>await checked(panel,'#geo')==='false','closed tab forgotten');
+  console.log('PASS closing the tab clears its state');
+  assert.deepEqual(errors,[]);console.log('PASS no page exceptions');
+}finally{await context.close();server.close();}

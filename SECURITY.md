@@ -8,7 +8,7 @@
 
 通过 GitHub 的 **[Report a vulnerability](https://github.com/Gu-Haojia/shinkansen-follow/security/advisories/new)** 私密提交。请附上：
 
-- 受影响的版本、浏览器和脚本管理器。
+- 受影响的扩展版本、Chrome 版本和操作系统。
 - 问题描述、影响范围和复现步骤。
 - 最小复现代码或经过脱敏的日志。
 
@@ -16,6 +16,6 @@
 
 ## 项目范围
 
-重点关注定位接口覆盖、跨域数据处理、网页注入及跨页面存储相关问题。脚本的注入范围和定位限制见[技术说明](docs/positioning.md)。
+重点关注调试接口的使用范围、跨域数据处理和扩展存储相关问题。扩展使用的调试命令和定位限制见[技术说明](docs/positioning.md)。
 
 车次数据错误、功能建议和普通界面问题请提交 [Issue](https://github.com/Gu-Haojia/shinkansen-follow/issues/new/choose)。
