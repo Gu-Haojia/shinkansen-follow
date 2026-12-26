@@ -15,8 +15,8 @@
 </p>
 
 <p align="center">
-  <a href="https://raw.githubusercontent.com/Gu-Haojia/shinkansen-follow/v0.6.2/dist/shinkansen-follow.user.js"><strong>安装脚本</strong></a> ·
-  <a href="https://github.com/Gu-Haojia/shinkansen-follow/releases/download/v0.6.2/shinkansen-follow.user.js">下载脚本</a> ·
+  <a href="https://raw.githubusercontent.com/Gu-Haojia/shinkansen-follow/v0.7.0/dist/shinkansen-follow.user.js"><strong>安装脚本</strong></a> ·
+  <a href="https://github.com/Gu-Haojia/shinkansen-follow/releases/download/v0.7.0/shinkansen-follow.user.js">下载脚本</a> ·
   <a href="docs/usage.md">使用说明</a> ·
   <a href="CHANGELOG.md">更新记录</a>
 </p>
@@ -47,10 +47,10 @@ Shinkansen Follow 根据所选列车的时刻表和运行信息，沿内置铁�
 ## 安装
 
 1. 安装 [Tampermonkey](https://www.tampermonkey.net/)，开启用户脚本运行权限。
-2. 点击 **[安装脚本](https://raw.githubusercontent.com/Gu-Haojia/shinkansen-follow/v0.6.2/dist/shinkansen-follow.user.js)**，在管理器弹出的页面中确认安装。
+2. 点击 **[安装脚本](https://raw.githubusercontent.com/Gu-Haojia/shinkansen-follow/v0.7.0/dist/shinkansen-follow.user.js)**，在管理器弹出的页面中确认安装。
 3. 重新加载目标网页，点击右下角的车票。
 
-若没有弹出安装页面，可[下载 `.user.js` 文件](https://github.com/Gu-Haojia/shinkansen-follow/releases/download/v0.6.2/shinkansen-follow.user.js)，在 Tampermonkey「管理面板 → 实用工具 → 从文件导入」中安装。
+若没有弹出安装页面，可[下载 `.user.js` 文件](https://github.com/Gu-Haojia/shinkansen-follow/releases/download/v0.7.0/shinkansen-follow.user.js)，在 Tampermonkey「管理面板 → 实用工具 → 从文件导入」中安装。
 
 已在 Chrome + Tampermonkey 验证。其他平台需要浏览器支持用户脚本扩展。
 
