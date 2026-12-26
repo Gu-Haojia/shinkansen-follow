@@ -26,12 +26,12 @@ Shinkansen Follow 根据所选列车的时刻表和运行信息，沿内置铁�
 ## 界面预览
 
 <p align="center">
-  <img src="docs/assets/following.png" width="340" alt="跟随面板：车次、起终点、行程进度、到站倒计时与选车控件">
+  <img src="docs/assets/following.png" width="340" alt="车票样式的面板：起终点、时刻、车次、时速、下一站倒计时与经由车站">
 </p>
 
 <p align="center">
-  跟随中 <img src="docs/assets/following-toggle.png" width="84" alt="绿色随行按钮"> &nbsp;
-  已暂停 <img src="docs/assets/paused-toggle.png" width="84" alt="灰色随行按钮">
+  跟随中 <img src="docs/assets/following-toggle.png" width="200" alt="收起后显示车次与时速"> &nbsp;
+  已暂停 <img src="docs/assets/paused-toggle.png" width="180" alt="收起后显示已暂停">
 </p>
 
 <p align="center"><sub>使用本地示例车次展示实际界面。</sub></p>
@@ -40,7 +40,7 @@ Shinkansen Follow 根据所选列车的时刻表和运行信息，沿内置铁�
 
 - 全国 10 条新干线及 GALA 支线，内置 117 个站间区间的轨道数据。
 - 按线路、方向和车次选车，一键跟随、暂停、继续或换车。
-- 显示起终点、停靠站进度、到站时间和发车倒计时。
+- 显示起终点、停靠站进度、到站时间、当前时速和发车倒计时。
 - 官方数据更新间隔内按时刻表继续移动，更新后同步位置与晚点。
 - 支持单次定位、持续定位订阅，以及多个网页之间的跟随状态同步。
 
@@ -48,7 +48,7 @@ Shinkansen Follow 根据所选列车的时刻表和运行信息，沿内置铁�
 
 1. 安装 [Tampermonkey](https://www.tampermonkey.net/)，开启用户脚本运行权限。
 2. 点击 **[安装脚本](https://raw.githubusercontent.com/Gu-Haojia/shinkansen-follow/v0.6.2/dist/shinkansen-follow.user.js)**，在管理器弹出的页面中确认安装。
-3. 重新加载目标网页，点击右下角的「随行」。
+3. 重新加载目标网页，点击右下角的车票。
 
 若没有弹出安装页面，可[下载 `.user.js` 文件](https://github.com/Gu-Haojia/shinkansen-follow/releases/download/v0.6.2/shinkansen-follow.user.js)，在 Tampermonkey「管理面板 → 实用工具 → 从文件导入」中安装。
 
@@ -56,7 +56,7 @@ Shinkansen Follow 根据所选列车的时刻表和运行信息，沿内置铁�
 
 ## 使用
 
-选择数据来源，点击「查询车次」，选中列车后点击「跟随所选车次」。全国时刻表模式需先选择线路和查询车站，再点击「加载方向」。
+选择数据来源后车次自动载入，点选列车，再点底部的「跟随」。全国时刻表模式先选择线路和车站。
 
 | 数据来源 | 覆盖线路 | 位置计算 |
 | --- | --- | --- |
@@ -89,6 +89,7 @@ npm test
 ## 数据来源
 
 - [国土交通省 N02 2025](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html)：铁路和车站数据，基准日 2025-12-31，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。本项目对数据进行了筛选、连接和编码。
+- [国土地理院 标高 API](https://maps.gsi.go.jp/development/elevation_s.html)：沿线地面高度。本项目对数据进行了采样和坡度修正。
 - [JR 东海](https://traininfo.jr-central.co.jp/shinkansen/sp/ja/ti08.html)：东海道、山阳新干线运行信息。
 - [Yahoo! 路線情報](https://transit.yahoo.co.jp/)：车站和当天时刻表。
 

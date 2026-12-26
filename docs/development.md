@@ -31,14 +31,18 @@ shasum -a 256 -c SHA256SUMS.txt
 | `src/network.js` | 线路拓扑、车站名称和跨线寻路 |
 | `src/track-data.js` | 生成的轨道编码数据 |
 | `src/tracks.js` | 轨道解码与站间路径拼接 |
+| `src/elevation-data.js` | 生成的沿线海拔剖面 |
+| `src/elevation.js` | 按里程查询海拔 |
 | `src/core.js` | 时间、距离、行程阶段和位置推算 |
 | `src/providers.js` | JR 与 Yahoo! 数据适配 |
 | `src/journey.js` | 行程进度、倒计时和方向筛选 |
 | `src/follow.js` | 选车、暂停、继续与换车状态 |
-| `src/geolocation.js` | 网页定位接口覆盖 |
-| `src/main.js` | 面板、存储和跨页面同步 |
+| `src/sensor.js` | 把推算位置转换为接收机读数：偏移、精度、噪声 |
+| `src/geolocation.js` | 网页定位接口覆盖与定位节奏 |
+| `src/view.js` | 车票面板的结构与样式 |
+| `src/main.js` | 面板逻辑、存储和跨页面同步 |
 
-`src/track-data.js` 由 `npm run build:tracks` 生成。修改轨道数据时，先阅读[数据处理说明](../data/README.md)。
+`src/track-data.js` 由 `npm run build:tracks` 生成，`src/elevation-data.js` 由 `npm run build:elevation` 生成（接口响应缓存在 `data/source/gsi-elevation-cache.json`，重建无需联网）。修改轨道数据时，先阅读[数据处理说明](../data/README.md)。
 
 ## 测试命令
 

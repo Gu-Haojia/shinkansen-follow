@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {journeyStatus,formatCountdown,stationTimelineFraction,filterTrainRows} from '../src/journey.js';
+import {journeyStatus,formatCountdown,filterTrainRows,nowIndex} from '../src/journey.js';
 const t=1_000_000;
 function trip(mode='schedule') {return {mode,route:{length:100},stops:[{name:'A',arrival:t,departure:t,meters:0},{name:'B',arrival:t+600000,departure:t+720000,meters:30},{name:'C',arrival:t+1800000,departure:t+1800000,meters:100}],waypoints:[{name:'A',meters:0},{name:'B',meters:30},{name:'X',meters:50},{name:'C',meters:100}],live:{from:'A',to:'B',delay:0,atStation:false,observedAt:t+590000}};}
 const position={coords:{speed:60},progress:.1};
@@ -30,7 +30,10 @@ test('unavailable positions hide countdowns and terminal dwell ends the trip dis
  assert.equal(journeyStatus(trip(),{error:'stale'},t).phase,'unavailable');
  const a=trip('live');a.live={from:'C',to:'C',atStation:true,delay:0,observedAt:t+1800000};assert.equal(journeyStatus(a,{...position,progress:1},t+1800000).phase,'arrived');
 });
-test('station strip maps real distance to labeled intervals in either travel direction',()=>{
- const a=trip();assert.equal(stationTimelineFraction(a,.3),.5);assert.equal(stationTimelineFraction(a,.15),.25);assert.equal(stationTimelineFraction(a,.65),.75);assert.equal(stationTimelineFraction(a,1),1);
+test('countdown formats minutes, hours and missing values',()=>{
  assert.equal(formatCountdown(61001),'01:02');assert.equal(formatCountdown(3661000),'1:01:01');assert.equal(formatCountdown(null),'—');
+});
+test('now sits before the first train at midnight, between trains by day, and after the last',()=>{
+ const rows=[{hour:6,minute:0},{hour:6,minute:6},{hour:23,minute:30},{hour:24,minute:10}];
+ assert.equal(nowIndex(rows,3),0);assert.equal(nowIndex(rows,360),1);assert.equal(nowIndex(rows,362),1);assert.equal(nowIndex(rows,1435),3);assert.equal(nowIndex(rows.slice(0,3),1435),3);assert.equal(nowIndex([],3),0);
 });

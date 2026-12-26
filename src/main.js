@@ -1,15 +1,17 @@
 import { followAction, trainSelectionKey } from './follow.js';
-import { journeyStatus, formatCountdown, stationTimelineFraction, filterTrainRows } from './journey.js';
-import { LINES, normalizeName, queryStations } from './network.js';
-import { MINUTE, LIVE_TTL, jstDate, estimate, randomId } from './core.js';
+import { journeyStatus, formatCountdown, filterTrainRows, nowIndex } from './journey.js';
+import { LINES, queryStations } from './network.js';
+import { LIVE_TTL, jstDate, estimate, randomId } from './core.js';
 import { Provider } from './providers.js';
-import { installGeolocation, positionForWeb } from './geolocation.js';
+import { installGeolocation } from './geolocation.js';
+import { observe, seedOf } from './sensor.js';
+import { PANEL_HTML } from './view.js';
 
 let session=null;
 const pageWindow=typeof unsafeWindow==='undefined' ? window : unsafeWindow;
 const realm={clone:typeof cloneInto==='function'?cloneInto:null,export:typeof exportFunction==='function'?exportFunction:null};
 const resolvePosition=()=>session?.active ? estimate(session.trip) : {error:'跟随已暂停或尚未选择车次；真实定位已拦截'};
-const resolveWebPosition=()=>positionForWeb(resolvePosition(),session?.accuracyMode);
+const resolveWebPosition=()=>observe(resolvePosition(),{mode:session?.accuracyMode,seed:seedOf(session?.trip?.id)});
 const hook=installGeolocation(pageWindow,resolveWebPosition,realm);
 const frameHooks=new WeakMap();
 function guardFrames(root){
@@ -40,10 +42,10 @@ const storage={
 const SESSION_KEY='shinkansen-session-v1';
 const TAB_ID=randomId();
 let storageOK=true;
-async function readSession(){try{session=await storage.get(SESSION_KEY);draw();}catch(e){storageOK=false;session=null;console.error('Shinkansen storage unavailable',e);}}
+async function readSession(){try{session=await storage.get(SESSION_KEY);hook.refresh();draw();}catch(e){storageOK=false;session=null;console.error('Shinkansen storage unavailable',e);}}
 void readSession();
 const listen=typeof GM_addValueChangeListener==='function'?GM_addValueChangeListener:GMAPI.addValueChangeListener?.bind(GMAPI);
-if(listen) listen(SESSION_KEY,(_k,_old,value)=>{session=value;draw();});
+if(listen) listen(SESSION_KEY,(_k,_old,value)=>{session=value;hook.refresh();draw();});
 else setInterval(readSession,2000);
 
 function request(url){
@@ -63,23 +65,34 @@ function request(url){
   });
 }
 const provider=new Provider(request,storage);
-let sourceRows=[], selectedStation=null, selectedGroup=null, revision=0, selectionRevision=0, busy=false, ui;
-let journeyKey=null, lastTimelineInteraction=0;
+let sourceRows=[], selectedStation=null, selectedGroup=null, revision=0, selectionRevision=0, ui;
+// view: null until the panel is first opened, then 'journey', 'board' or 'settings'.
+let view=null, sourceMode='live', bound='all', selectedKey=null, loading=false, boardError='', stampKind=null, stopsKey=null;
+const rowKey=row=>row.id||row.name;
+const $=selector=>ui.querySelector(selector);
+// Ticket type: runs of digits are set apart so they can print larger, like the real thing.
+const typeset=text=>text.split(/([0-9][0-9:.]*)/).filter(Boolean).map(part=>{
+  if(!/^[0-9]/.test(part))return part;
+  const digits=document.createElement('i');digits.textContent=part;return digits;
+});
+const print=(selector,text)=>{const node=$(selector);if(node.textContent!==text)node.replaceChildren(...typeset(text));};
+const setText=(selector,text)=>{const node=$(selector);if(node.textContent!==text)node.textContent=text;};
 let lastRefreshError='',followBusy=false,refreshingLive=false,manualRefreshStatus='';
 function selectedTrain(){
-  const key=ui?.querySelector('#trains').value;
-  return sourceRows.find(row=>(row.id||row.name)===key);
+  return sourceRows.find(row=>rowKey(row)===selectedKey);
 }
+// The board acts on the row picked there; everywhere else the button is about the current trip.
+const pickedTrain=()=>view==='board'?selectedTrain():undefined;
 function drawFollowButton(){
   if(!ui)return;
-  const button=ui.querySelector('#start'),action=followAction(session,selectedTrain()),active=!!session?.active;
-  button.textContent=followBusy?'处理中…':action==='pause'?'暂停跟随':action==='resume'?'继续跟随':'跟随所选车次';
+  const button=$('#start'),row=pickedTrain(),action=view==='board'&&!row?'none':followAction(session,row),active=!!session?.active;
+  button.textContent=followBusy?'处理中…':action==='pause'?'暂停跟随':action==='resume'?'继续跟随':row?`跟随 ${row.name}`:'请选择车次';
   button.dataset.active=String(action==='pause');button.setAttribute('aria-checked',String(active));
   button.disabled=followBusy || action==='none' || (action!=='pause' && (!hook.status().installed || !storageOK));
 }
 async function toggleFollow(){
   if(followBusy)return;
-  const row=selectedTrain(),action=followAction(session,row);
+  const row=pickedTrain(),action=view==='board'&&!row?'none':followAction(session,row);
   if(action==='none')return;
   followBusy=true;drawFollowButton();
   const pausing=action==='pause';
@@ -87,7 +100,7 @@ async function toggleFollow(){
     if(pausing){
       revision++;selectionRevision++;
       await saveSession({...session,active:false});
-      setMessage('已暂停');
+      setMessage('');
     }else{
       if(!hook.status().installed || !storageOK)throw new Error('定位覆盖不可用');
       const current=revision,selection=selectionRevision,previousId=session?.trip?.id,previousActive=session?.active;
@@ -105,17 +118,17 @@ async function toggleFollow(){
       if(current!==revision || selection!==selectionRevision)throw new Error('车次选择已变更，请重新跟随');
       await saveSession({active:true,accuracyMode:latest?.accuracyMode||'marker',trip,controller:TAB_ID,heartbeat:Date.now()});
       lastRefreshError='';manualRefreshStatus='';setMessage(trip.serviceComment?'运行日备注：'+trip.serviceComment:'');
-      ui.querySelector('#start').blur();ui.querySelector('article').scrollTop=0;
+      $('#start').blur();show('journey');
     }
   }catch(e){
-    if(pausing)session={...session,active:false};
+    if(pausing){session={...session,active:false};hook.refresh();}
     setMessage(pausing?'本页已暂停，同步失败：'+e.message:e.message);
   }finally{followBusy=false;draw();}
 }
 const time=ms=>new Date(ms).toLocaleTimeString('zh-CN',{timeZone:'Asia/Tokyo',hour12:false});
-const setMessage=s=>{if(ui)ui.querySelector('#message').textContent=s;};
+const setMessage=s=>{if(ui)ui.querySelector('#message').textContent=s||'';};
 async function saveSession(next){
-  await storage.set(SESSION_KEY,next);session=next;
+  await storage.set(SESSION_KEY,next);session=next;hook.refresh();
 }
 async function refreshLive({force=false}={}){
   if(refreshingLive)return;
@@ -143,150 +156,172 @@ async function refreshLive({force=false}={}){
 // Any open top-level tab can take over if the previous controller has closed.
 if(window.top===window.self){setInterval(refreshLive,30000);void refreshLive();}
 
-function elementOptions(select,items,placeholder){
-  select.replaceChildren();
-  if(placeholder)select.append(new Option(placeholder,''));
-  for(const [value,label]of items)select.append(new Option(label,value));
+function elementOptions(select,items){select.replaceChildren(...items.map(([value,label])=>new Option(label,value)));}
+function show(next){
+  view=next;
+  for(const [name,selector] of [['journey','#journey'],['board','#picker'],['settings','#settings']])$(selector).hidden=name!==view;
+  $('#change').hidden=view!=='journey';$('#start').hidden=view==='settings';$('#load').hidden=view!=='board';$('#open-settings').hidden=view==='settings';
+  $('#back').hidden=view==='journey'||(view==='board'&&!session?.trip);
+  $('#face').scrollTop=0;
+  if(view==='board' && !sourceRows.length)void loadBoard();
+  draw();
 }
-async function task(fn){
-  if(busy)return;
-  busy=true;for(const b of ui.querySelectorAll('[data-load]'))b.disabled=true;
-  try{await fn();}catch(e){setMessage(e.message);}
-  finally{busy=false;for(const b of ui.querySelectorAll('[data-load]'))b.disabled=false;}
+const home=()=>show(session?.trip?'journey':'board');
+
+// ---- Departure board. Any change of source, line, station or direction reloads by itself;
+// `revision` makes the latest request win.
+async function loadBoard(){
+  const current=++revision,live=sourceMode==='live';
+  loading=true;boardError='';sourceRows=[];renderRows();setMessage('');
+  try{
+    if(live){
+      const data=await provider.live();
+      if(current!==revision)return;
+      if(Math.abs(Date.now()-data.observedAt)>LIVE_TTL)throw new Error('JR 数据时间已过期或设备时钟不准确，请稍后重试');
+      sourceRows=[...data.rows].sort((a,b)=>a.name.localeCompare(b.name,'ja',{numeric:true}));
+    }else{
+      const line=LINES.find(l=>l.id===$('#line').value);
+      if(!selectedStation){
+        const station=await provider.station($('#station').value);
+        if(current!==revision)return;
+        const groups=station.groups.filter(g=>g.name.replace(/^ＪＲ|^JR/,'')===line.jp);
+        if(!groups.length)throw new Error('该站未提供此线路的时刻表，请换一个车站');
+        selectedStation={...station,groups};selectedGroup=groups[0];drawDirections();
+      }
+      const board=await provider.board(selectedStation,selectedGroup);
+      if(current!==revision)return;
+      sourceRows=board.rows;
+    }
+  }catch(e){if(current===revision)boardError=e.message;}
+  finally{if(current===revision){loading=false;renderRows(true);}}
 }
-function updateMode(){
-  const live=ui.querySelector('#source').value==='live';
-  ui.querySelector('#national').hidden=live;
-  ui.querySelector('#live-filters').hidden=!live;
-  ui.querySelector('#trains-label').textContent=live?'实时车次':'车次 · 查询站发车时间';
-  revision++;sourceRows=[];
-  elementOptions(ui.querySelector('#trains'),[],'先查询车次');
-  drawFollowButton();
+function drawDirections(){
+  $('#direction').replaceChildren(...(selectedStation?.groups||[]).map(group=>{
+    const chip=document.createElement('button');chip.dataset.group=group.id;chip.textContent=group.direction;chip.setAttribute('aria-pressed',String(group===selectedGroup));
+    chip.onclick=()=>{selectedGroup=group;selectionRevision++;drawDirections();void loadBoard();};
+    return chip;
+  }));
 }
-function updateLine(){
-  const line=LINES.find(l=>l.id===ui.querySelector('#line').value);
-  elementOptions(ui.querySelector('#station'),queryStations(line).map(s=>[s,s]));
-  resetBoard();
+function changeStation(){selectionRevision++;selectedStation=selectedGroup=null;drawDirections();void loadBoard();}
+function changeLine(){elementOptions($('#station'),queryStations(LINES.find(l=>l.id===$('#line').value)).map(s=>[s,s]));changeStation();}
+function changeSource(mode){
+  if(mode===sourceMode)return;
+  sourceMode=mode;selectionRevision++;const live=mode==='live';
+  for(const b of ui.querySelectorAll('[data-source]'))b.setAttribute('aria-pressed',String(b.dataset.source===mode));
+  $('#national').hidden=live;$('#live-direction').hidden=!live;$('#direction').hidden=live;
+  void loadBoard();
 }
-function resetBoard(){
-  revision++;sourceRows=[];selectedStation=null;
-  elementOptions(ui.querySelector('#direction'),[],'先加载方向');
-  elementOptions(ui.querySelector('#trains'),[],'先查询车次');
-  drawFollowButton();
-}
-async function loadDirections(){
-  const current=++revision;
-  setMessage('正在查询车站与方向…');
-  const line=LINES.find(l=>l.id===ui.querySelector('#line').value);
-  const station=await provider.station(ui.querySelector('#station').value);
-  if(current!==revision)return;
-  const groups=station.groups.filter(g=>g.name.replace(/^ＪＲ|^JR/,'')===line.jp);
-  if(!groups.length)throw new Error('该站未提供此线路时刻表，请选择线路上的其他车站');
-  selectedStation=station;
-  elementOptions(ui.querySelector('#direction'),groups.map(g=>[g.id,g.direction]));
-  selectedGroup=groups[0];setMessage('方向已加载，可以查询今天的车次。');
-}
-function renderRows(){
-  const search=ui.querySelector('#search').value;
-  const bound=ui.querySelector('#source').value==='live'?ui.querySelector('#live-direction').value:'all';
-  const rows=filterTrainRows(sourceRows,search,bound);
-  elementOptions(ui.querySelector('#trains'),rows.map(r=>[r.id||r.name,r.observedAt ? `${r.name} · ${r.from}${r.atStation?' 停站':' → '+r.to} · 晚点 ${r.delay} 分` : `${String(r.hour).padStart(2,'0')}:${String(r.minute).padStart(2,'0')} ${r.name} → ${r.destination}`]),`选择车次 · ${rows.length} 列`);
-  drawFollowButton();
-}
-async function loadTrains(){
-  const current=++revision;drawFollowButton();setMessage('正在获取车次…');
-  if(ui.querySelector('#source').value==='live'){
-    const live=await provider.live();
-    if(current!==revision)return;
-    if(Math.abs(Date.now()-live.observedAt)>LIVE_TTL)throw new Error('JR 数据时间已过期或设备时钟不准确，请稍后重试');
-    sourceRows=live.rows.sort((a,b)=>a.name.localeCompare(b.name,'ja',{numeric:true}));
-    setMessage(`JR 更新 ${time(live.observedAt)} JST · ${sourceRows.length} 列`);
-  }else{
-    if(!selectedStation)throw new Error('请先加载方向');
-    selectedGroup=selectedStation.groups.find(g=>g.id===ui.querySelector('#direction').value);
-    const board=await provider.board(selectedStation,selectedGroup);
-    if(current!==revision)return;
-    sourceRows=board.rows;
-    setMessage(`${jstDate()} JST · 当天时刻表 ${sourceRows.length} 列`);
+function renderRows(jump=false){
+  const live=sourceMode==='live',rows=filterTrainRows(sourceRows,$('#search').value,live?bound:'all'),list=$('#trains');
+  if(!rows.some(r=>rowKey(r)===selectedKey))selectedKey=null;
+  const cell=(className,text)=>{const span=document.createElement('span');span.className=className;span.append(...typeset(text));return span;};
+  const now=Date.now()+9*3600000,minuteNow=Math.floor(now/60000)%1440,items=[];
+  let line=null;
+  if(!live && rows.length){line=document.createElement('div');line.className='now-line';line.append(...typeset(`现在 ${time(Date.now()).slice(0,5)}`));}
+  const at=line?nowIndex(rows,minuteNow):-1;
+  for(const [i,r] of rows.entries()){
+    if(i===at)items.push(line);
+    // Provider text only ever enters through textContent.
+    const item=document.createElement('button'),key=rowKey(r);
+    item.className='train';item.dataset.key=key;item.setAttribute('role','option');item.setAttribute('aria-selected',String(key===selectedKey));
+    if(r.observedAt)item.append(cell('name',r.name),cell('where',r.atStation?`${r.from} 停车中`:`${r.from} → ${r.to}`),cell(r.delay?'tag late':'tag',r.delay?`晚 ${r.delay} 分`:'正点'));
+    else{
+      item.append(cell('name',r.name),cell('where',r.destination),cell('tag time',`${String(r.hour).padStart(2,'0')}:${String(r.minute).padStart(2,'0')}`));
+    }
+    item.onclick=()=>{
+      selectedKey=key;selectionRevision++;
+      for(const other of list.querySelectorAll('.train'))other.setAttribute('aria-selected',String(other===item));
+      setMessage('');drawFollowButton();
+    };
+    items.push(item);
   }
-  renderRows();
+  if(at===rows.length && line)items.push(line);
+  if(!items.length){const empty=document.createElement('div');empty.id='trains-empty';empty.textContent=loading?'正在查询…':boardError||(sourceRows.length?'没有符合条件的车次':'暂无车次');items.push(empty);}
+  list.replaceChildren(...items);
+  // A day's timetable opens at the present, with the last departures still in sight.
+  if(jump)list.scrollTop=line?Math.max(0,line.offsetTop-90):0;
+  $('#load').disabled=loading;
+  print('#trains-label',sourceRows.length?`${rows.length} 列${sourceRows[0].observedAt?` · ${time(sourceRows[0].observedAt).slice(0,5)} 更新`:''}`:'');
+  drawFollowButton();
 }
 async function prepareTrip(row){
-  const delay=Number(ui.querySelector('#delay').value);
+  const delay=Number($('#delay').value);
   if(!Number.isFinite(delay)||delay<0||delay>180)throw new Error('晚点分钟数应在 0–180 之间');
   setMessage(`正在读取 ${row.name}…`);
   const trip=row.observedAt?await provider.liveTrip(row,setMessage):await provider.trip(row,setMessage);
   return {...trip,manualDelay:delay,selectionKey:trainSelectionKey(row)};
 }
-function drawJourney(trip,position){
-  const section=ui.querySelector('#journey');section.hidden=!trip;
-  if(!trip){journeyKey=null;return;}
-  const model=journeyStatus(trip,position),valid=!!position.coords&&!position.error,completed=!!position.completed;
-  ui.querySelector('#eta-title').textContent=model.title;
-  ui.querySelector('#countdown').textContent=model.remainingMs!==null?formatCountdown(model.remainingMs):model.phase==='arrived'?'已到达':'—';
-  const delay=model.delayMinutes?` · 已计入晚点 ${model.delayMinutes} 分`:'';
-  ui.querySelector('#eta-note').textContent=model.targetTime?`${model.phase==='dwell'?'停站中':'行驶中'} · 预计 ${time(model.targetTime+(trip.clockOffset||0))} JST${delay}`:model.phase==='arrived'?'本次行程已结束':position.error||'';
-  ui.querySelector('#eta').dataset.phase=model.phase;
-  const key=trip.id+'/'+trip.stops.length;
-  const nodes=ui.querySelector('#station-nodes'),viewport=ui.querySelector('#route-scroll'),canvas=ui.querySelector('#route-canvas');
-  if(key!==journeyKey){
-    journeyKey=key;nodes.replaceChildren();canvas.style.width=Math.max(300,(trip.stops.length-1)*100+96)+'px';
-    trip.stops.forEach((stop,i)=>{
-      const node=document.createElement('span');node.className='route-stop';node.style.left=(i/(trip.stops.length-1)*100)+'%';
-      const dot=document.createElement('span');dot.className='stop-dot';
-      const name=document.createElement('span');name.className='stop-name';name.textContent=stop.name;
-      const hint=document.createElement('span');hint.className='stop-hint';
-      node.append(dot,name,hint);nodes.append(node);
-    });
+
+// ---- Journey
+function drawStops(trip,position,model){
+  const list=$('#stops'),middle=trip.stops.length>2?trip.stops.slice(1,-1):trip.stops;
+  const meters=position.completed?trip.route.length:position.coords?position.meters:null,percent=meters===null?null:meters/trip.route.length*100;
+  if(stopsKey!==trip.id){
+    stopsKey=trip.id;
+    list.replaceChildren(...middle.flatMap((stop,i)=>{const node=document.createElement('span');node.textContent=stop.name;return i?['・',node]:[node];}));
   }
-  const progress=valid?position.progress:completed?1:null,meters=progress===null?null:progress*trip.route.length;
-  const percent=progress===null?null:Math.round(progress*1000)/10;
-  ui.querySelector('#progress-label').textContent=percent===null?'位置不可用':`全程 ${percent.toFixed(1)}%`;
-  viewport.setAttribute('aria-valuenow',String(percent??0));viewport.setAttribute('aria-valuetext',percent===null?'位置不可用':`全程 ${percent.toFixed(1)}%，${model.title}`);
-  const fraction=progress===null?0:stationTimelineFraction(trip,progress);
-  ui.querySelector('#route-fill').style.width=(fraction*100)+'%';
-  const marker=ui.querySelector('#train-marker');marker.hidden=!valid;marker.style.left=(fraction*100)+'%';
-  [...nodes.children].forEach((node,i)=>{
-    const selected=(valid||completed) && i===model.nextIndex,passed=(valid||completed) && trip.stops[i].meters<meters-1;
-    node.classList.toggle('passed',passed);node.classList.toggle('next',selected);
-    node.querySelector('.stop-hint').textContent=selected?(model.phase==='dwell'?'停站中':model.phase==='arrived'?'终点':'下一停'):passed?'已过':'';
+  [...list.children].forEach((node,i)=>{
+    const next=middle[i]===trip.stops[model.nextIndex],name=next?'next-stop':meters!==null&&middle[i].meters<meters-1?'passed':'';
+    if(node.className!==name)node.className=name;
   });
-  if((valid||completed) && Date.now()-lastTimelineInteraction>6000){
-    const x=48+ui.querySelector('#station-track').clientWidth*fraction;
-    if(x<viewport.scrollLeft+55 || x>viewport.scrollLeft+viewport.clientWidth-70)viewport.scrollLeft=Math.max(0,x-viewport.clientWidth*.4);
+  list.setAttribute('aria-valuenow',(percent??0).toFixed(1));list.setAttribute('aria-valuetext',percent===null?'位置不可用':`全程 ${percent.toFixed(1)}%，${model.title}`);
+}
+function drawJourney(trip,tracking){
+  // While paused the ticket still shows where the train would be; only the page is told nothing.
+  const position=estimate(trip),model=journeyStatus(trip,position),from=trip.stops[0],to=trip.stops.at(-1),clock=ms=>time(ms).slice(0,5);
+  for(const [id,stop] of [['#from',from],['#to',to]])if($(id).textContent!==stop.name){
+    // One box per character: names are spread across the full width of their half.
+    $(id).replaceChildren(...[...stop.name].map(c=>{const span=document.createElement('span');span.textContent=c;return span;}));
+    $(id).className=stop.name.length>6?'longer':stop.name.length>4?'long':stop.name.length<3?'short':'';
   }
+  const stamped=ms=>{const [year,month,day]=jstDate(ms).split('-').map(Number);return {year,month,day};},day=stamped(from.departure);
+  print('#departs',`(${clock(from.departure)}発)`);print('#arrives',`(${clock(to.arrival)}着)`);print('#active',trip.name);print('#run-date',`${day.month}月${day.day}日`);
+  print('#speed',position.coords?`時速 ${(position.coords.speed*3.6).toFixed(0)}km`:'');
+  const next=trip.stops[model.nextIndex]?.name,at=model.targetTime?clock(model.targetTime+(trip.clockOffset||0)):'';
+  print('#eta-title',model.phase==='dwell'?`${next} 停车中 ${at}発`:model.phase==='running'?`下一站 ${next} ${at}着`:model.phase==='arrived'?model.title:'位置暂不可用');
+  print('#countdown',model.remainingMs===null?'':`剩余 ${formatCountdown(model.remainingMs)}`);
+  const delay=model.delayMinutes??(trip.mode==='live'?trip.live?.delay:trip.manualDelay)??0,fix=tracking?resolveWebPosition().coords:null;
+  print('#coords',fix?`北纬 ${fix.latitude.toFixed(5)}  东经 ${fix.longitude.toFixed(5)}${fix.altitude===null?'':`  海拔 ${fix.altitude.toFixed(0)}米`}`:'网页收到「定位不可用」');
+  print('#quality-text',position.error||`${day.year}.${day.month}.${day.day} ${trip.live?`官方信息 ${time(trip.live.observedAt)}`:'按时刻表推算'}`);
+  print('#late',`${delay?`晚点 ${delay}分`:''}${lastRefreshError?' 更新失败':''}`);
+  print('#serial',String(seedOf(trip.id)%100000).padStart(5,'0')+'-'+String(trip.stops.length).padStart(2,'0'));
+  $('#refresh-live').hidden=trip.mode!=='live';$('#refresh-live').disabled=refreshingLive;setText('#refresh-live',refreshingLive?'刷新中…':'刷新');print('#refresh-status',trip.mode==='live'?manualRefreshStatus:'');
+  // The gate line records when this trip was picked up; the box stamp carries the last station passed.
+  const entry=stamped(trip.loadedAt);setText('#gate',`${entry.month}.${String(entry.day).padStart(2,'-')} ${clock(trip.loadedAt)}  ${from.name}  入場`);
+  const passed=position.coords?trip.stops.filter(stop=>stop.meters<=position.meters+1).at(-1)||from:null;
+  const marks=!session.active?['box','暂停',passed?`${passed.name}駅`:'—']:model.phase==='arrived'?['round',`${to.name}駅`,`${day.month}.${String(day.day).padStart(2,'-')}`,'使用済']:tracking?null:['box','停止','无位置'];
+  const kind=marks?marks.join('|'):'',stamp=$('#stamp');
+  if(kind!==stampKind){
+    stampKind=kind;stamp.hidden=!marks;
+    if(marks){stamp.dataset.kind=marks[0];stamp.replaceChildren(...marks.slice(1).map(text=>{const span=document.createElement('span');span.textContent=text;return span;}));}
+  }
+  drawStops(trip,position,model);
 }
 
 function draw(){
   if(!ui)return;
-  const status=hook.status(),value=resolvePosition(),trip=session?.trip;
+  const status=hook.status(),healthy=status.installed&&storageOK,value=resolvePosition(),trip=session?.trip,tracking=!!(session?.active&&value.coords&&healthy);
+  if(view==='journey' && !trip){home();return;}
   drawFollowButton();
-  const refresh=ui.querySelector('#refresh-live');
-  refresh.hidden=trip?.mode!=='live';refresh.disabled=refreshingLive;
-  refresh.textContent=refreshingLive?'刷新中…':'刷新';
-  ui.querySelector('#refresh-status').textContent=trip?.mode==='live'?manualRefreshStatus:'';
-  ui.querySelector('#guard').textContent=!storageOK?'存储不可用':status.installed?'本页定位接口已覆盖':'定位覆盖失败';
-  ui.querySelector('#guard').className=status.installed && storageOK?'pill':'pill bad';
-  ui.querySelector('#clock').textContent=time(Date.now())+' JST';
-  ui.querySelector('#active').textContent=trip?trip.name:'未跟随';
-  ui.querySelector('#state').textContent=trip?`${trip.stops[0].name} → ${trip.stops.at(-1).name}`:'选择一趟列车';
-  ui.querySelector('#coords').textContent=value.coords?`${value.coords.latitude.toFixed(5)}, ${value.coords.longitude.toFixed(5)}`:'—, —';
-  ui.querySelector('#speed').textContent=value.coords?`${(value.coords.speed*3.6).toFixed(0)} km/h`:'— km/h';
-  drawJourney(session?.active?session.trip:null,status.installed&&storageOK?value:{error:'定位覆盖不可用'});
-  const toggle=ui.querySelector('#toggle'),tracking=!!(session?.active && value.coords && status.installed && storageOK);
-  toggle.dataset.state=tracking?'active':session?.active?'error':'paused';
-  const toggleStatus=tracking?`正在跟踪 ${session.trip.name}`:session?.active?'跟踪已开启，位置暂不可用':'跟踪已暂停';
-  toggle.title=toggleStatus;toggle.setAttribute('aria-label',`随行：${toggleStatus}；展开或收起面板`);
-  ui.querySelector('#quality').textContent=session?.active?(value.error||`时刻表推算${trip.live?' · 同步 '+time(trip.live.observedAt):''}${lastRefreshError?' · 更新失败：'+lastRefreshError:''}`):'已暂停';
-  ui.querySelector('#accuracy').value=session?.accuracyMode || 'marker';
-  ui.querySelector('#precision').textContent=value.coords ? `模拟标记 ${positionForWeb(value,session?.accuracyMode).coords.accuracy.toFixed(0)} 米 · 推算范围 ${(value.coords.accuracy/1000).toFixed(1)} 公里` : '';
-  ui.querySelector('#count').textContent=`定位请求 ${status.gets} 次 · 订阅 ${status.watchCalls} 次 · 活动 ${status.activeWatches} · 成功 ${status.successes} / 失败 ${status.failures}${status.lastResult?.accuracy ? " · 返回精度 " + Math.round(status.lastResult.accuracy) + " 米" : ""}`;
+  setText('#guard',!storageOK?'存储不可用':status.installed?'本页定位已覆盖':'定位覆盖失败');$('#guard').className=healthy?'':'bad';
+  const toggle=$('#toggle');toggle.dataset.state=tracking?'active':session?.active?'error':'paused';
+  print('#toggle-text',trip?trip.name:'新干线随行');print('#toggle-speed',tracking?`時速 ${(value.coords.speed*3.6).toFixed(0)}km`:session?.active?'位置不可用':trip?'已暂停':'');
+  const summary=tracking?`正在跟随 ${trip.name}`:session?.active?'跟随已开启，位置暂不可用':trip?`${trip.name} 已暂停`:'尚未跟随列车';
+  toggle.title=summary;toggle.setAttribute('aria-label',`随行：${summary}；展开车票`);
+  if($('article').hidden)return;
+  if(view!=='journey')$('#refresh-live').hidden=true;
+  if(view==='journey')drawJourney(trip,tracking);
+  if(view==='settings'){
+    $('#accuracy').value=session?.accuracyMode || 'marker';
+    setText('#precision',value.coords?`当前 ${resolveWebPosition().coords.accuracy.toFixed(1)} 米 · 推算范围 ${(value.coords.accuracy/1000).toFixed(1)} 公里`:'');
+    setText('#count',`本页定位请求 ${status.gets} 次 · 订阅 ${status.watchCalls} 次（活动 ${status.activeWatches}）· 成功 ${status.successes} · 失败 ${status.failures}`);
+  }
 }
 
 function mount(){
   const host=document.createElement('div');
   host.id='shinkansen-follow-panel';
-  host.style.cssText='position:fixed;left:0;top:0;z-index:2147483647;color-scheme:dark;display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-end;box-sizing:border-box;pointer-events:none;gap:8px;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));width:100%;height:100%;height:100dvh;';
+  host.style.cssText='position:fixed;left:0;top:0;z-index:2147483647;display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-end;box-sizing:border-box;pointer-events:none;gap:10px;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));width:100%;height:100%;height:100dvh;';
   const fitViewport=()=>{
     const viewport=window.visualViewport;
     host.style.width=(viewport?.width||window.innerWidth)+'px';
@@ -304,51 +339,30 @@ function mount(){
   fitViewport();
   ui=host.attachShadow({mode:'closed'});
   // Static trusted template. Data from providers is always assigned through textContent / Option.
-  ui.innerHTML=`<style>
-    :host{all:initial;font-family:system-ui,-apple-system,"Noto Sans SC",sans-serif;font-size:13px;color:#e8f0f6;color-scheme:dark}*{box-sizing:border-box}button,input,select{font:inherit}button{cursor:pointer;border:1px solid #365363;background:#173345;color:#eaf4fa;border-radius:9px;padding:9px 12px}button:hover{background:#244959}button:disabled{opacity:.4;cursor:default}#toggle{float:right;background:#122936;box-shadow:0 6px 28px #0005}article{clear:both;margin-bottom:9px;width:374px;max-width:calc(100vw - 32px);max-height:82vh;overflow:auto;background:#0d1b25;border:1px solid #2b4555;border-radius:18px;box-shadow:0 16px 64px #0006;padding:20px}header{display:flex;align-items:center;justify-content:space-between}h1{font-size:18px;margin:0}small,.muted{color:#96abba;font-size:11px}.pill{color:#74e4c1;background:#153b36;padding:5px 8px;border-radius:20px;font-size:10px}.bad{color:#ffa292;background:#482a2a}.row{display:flex;gap:8px;align-items:center;margin:10px 0}.row>*{flex:1;min-width:0}label{display:block;margin:12px 0 5px;font-size:11px;color:#a8bdca}select,input{width:100%;border:1px solid #314a5a;background:#122733;color:#eff6fa;padding:9px;border-radius:8px;min-width:0}#active{font-size:24px;font-weight:650;margin-top:19px}#state{font-size:12px;margin:7px 0;color:#9fe5d1}#coords{font-variant-numeric:tabular-nums;color:#c4d7e3}#speed{font-size:19px;text-align:right}.station-picker{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}.station-picker button,.station-picker select{height:40px;margin:0}.station-picker button{white-space:nowrap}#journey{margin:14px 0}#eta{padding:12px;border:1px solid #294b57;border-radius:12px;background:#102832}.eta-main{display:flex;align-items:center;justify-content:space-between;gap:10px}#eta-title{font-size:13px;line-height:1.5;color:#b9e3d9}#countdown{font-size:24px;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap;color:#7ce9c4}#eta-note{margin-top:5px;color:#92aeb9;font-size:10px;line-height:1.5}#eta[data-phase="dwell"]{border-color:#56ba99}#eta[data-phase="unavailable"]{border-color:#795d37}.route-heading{display:flex;justify-content:space-between;gap:8px;margin-top:14px;font-size:10px;color:#9bb8c6}#progress-label{color:#9ce5ce;font-variant-numeric:tabular-nums}#route-scroll{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#436070 transparent;overscroll-behavior:contain}#route-canvas{position:relative;min-width:100%;height:100px}#station-track{position:absolute;top:14px;left:48px;right:48px;height:76px}.route-line,#route-fill{position:absolute;top:14px;height:3px;border-radius:2px}.route-line{width:100%;background:#36505e}#route-fill{background:#6ce1b8}.route-stop{position:absolute;top:10px;width:88px;transform:translateX(-50%);text-align:center;font-size:11px;color:#8ba5b3}.stop-dot{display:block;width:10px;height:10px;border:2px solid #6a8797;border-radius:50%;margin:0 auto;background:#0d1b25}.stop-name{display:block;line-height:1.4;margin-top:8px;overflow-wrap:anywhere}.stop-hint{display:block;min-height:14px;font-size:9px;line-height:1.6;color:#668590}.route-stop.passed{color:#8ed0ba}.route-stop.passed .stop-dot{background:#66dab1;border-color:#66dab1}.route-stop.next{color:#e6fff4;font-weight:600}.route-stop.next .stop-dot{border-color:#b0ffdb}.route-stop.next .stop-hint{color:#91efc9}#train-marker{position:absolute;top:15.5px;transform:translate(-50%,-50%);width:13px;height:13px;background:#b5ffe1;border:3px solid #0d1b25;border-radius:50%;box-shadow:0 0 0 2px #69dcb3;z-index:1}#toggle{display:flex;align-items:center;gap:7px;transition:border-color .2s,background .2s}#toggle-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#6a7c86}#toggle[data-state="active"]{background:#123d31;border-color:#55dca8}#toggle[data-state="active"] #toggle-dot{background:#6bffb4;box-shadow:0 0 7px #6bffb480}#toggle[data-state="error"]{border-color:#c9964e}#toggle[data-state="error"] #toggle-dot{background:#efb660}.quality-row{display:flex;align-items:center;justify-content:space-between;gap:12px}#refresh-live{flex-shrink:0;padding:5px 10px;font-size:11px}#refresh-status{font-size:10px;color:#96abba;margin-top:4px}#refresh-status:empty{display:none}#quality{font-size:10px;color:#98aebb;line-height:1.6}.divider{height:1px;background:#29404e;margin:18px 0}#message{white-space:pre-wrap;font-size:12px;line-height:1.6;color:#cfdae1;margin:12px 0;max-height:112px;overflow:auto}#start{width:100%;background:#67dfb8;border-color:#67dfb8;color:#07241a;font-weight:650;margin-bottom:14px}#start[data-active="true"]{background:#193a35;border-color:#478778;color:#b3f0da}.foot{font-size:11px;color:#9cb0bd;line-height:1.65}a{color:#8ed8ff}[hidden]{display:none!important}details{margin:12px 0}summary{cursor:pointer;font-size:11px;color:#a9c2d3}#count{margin-top:10px;color:#829da9;font-size:10px}
-    article{pointer-events:auto;flex:0 1 auto;min-height:0;width:374px;max-width:100%;max-height:100%;margin:0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
-    #toggle{pointer-events:auto;float:none;flex:0 0 auto;min-height:36px;touch-action:manipulation}
-    header,.eta-main{flex-wrap:wrap;gap:8px}#coords{overflow-wrap:anywhere}
-    @media(pointer:coarse){article{padding:16px}button,select,input{font-size:16px;min-height:44px}#toggle{min-height:44px}label{font-size:12px}.station-picker button,.station-picker select{height:44px}}
-    </style><article hidden><header><h1>新干线随行</h1><span id="guard" class="pill">检查中</span></header><small id="clock"></small>
-    <div id="active">未跟随</div><div id="state"></div><div class="row"><span id="coords">—, —</span><strong id="speed">— km/h</strong></div><section id="journey" hidden><div id="eta"><div class="eta-main"><span id="eta-title"></span><strong id="countdown">—</strong></div><div id="eta-note"></div></div><div class="route-heading"><span>停靠站</span><strong id="progress-label"></strong></div><div id="route-scroll" role="progressbar" aria-label="列车行程进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="route-canvas"><div id="station-track"><div class="route-line"></div><div id="route-fill"></div><div id="station-nodes"></div><span id="train-marker" aria-hidden="true"></span></div></div></div></section><div class="quality-row"><div id="quality"></div><button id="refresh-live" hidden>刷新</button></div><div id="refresh-status" role="status" aria-live="polite"></div>
-    <div class="divider"></div><label for="source">选择数据来源</label><select id="source"><option value="live">JR 官方实时列表 · 东海道／山阳</option><option value="schedule">全国新干线 · 当天时刻表推算</option></select>
-    <section id="national" hidden><label for="line">线路</label><select id="line"></select><label for="station">查询车站</label><div class="station-picker"><select id="station"></select><button id="directions" data-load>加载方向</button></div><label for="direction">行驶方向</label><select id="direction"><option>先加载方向</option></select></section>
-    <section id="live-filters"><label for="live-direction">实时车次方向</label><select id="live-direction"><option value="all">全部方向</option><option value="1">上行 · 东京方向</option><option value="2">下行 · 博多方向</option></select></section>
-    <div class="row"><button id="load" data-load>查询车次</button><input id="search" aria-label="筛选车次" placeholder="筛选车次／终点" /></div><label id="trains-label" for="trains">实时车次</label><select id="trains"><option value="">先查询车次</option></select>
-    <div id="message" role="status" aria-live="polite">选择车次后点击跟随</div><button id="start" role="switch" aria-checked="false" data-active="false" disabled>跟随所选车次</button>
-    <details><summary>设置与来源</summary><label for="accuracy">网页定位显示</label><select id="accuracy"><option value="marker">模拟标记 · 30 米</option><option value="estimated">列车推算范围</option></select><div id="precision" class="foot"></div><label for="delay">手动晚点 · 0–180 分钟</label><input id="delay" type="number" min="0" max="180" value="0"/><p class="foot">沿内置铁路曲线推算，使用日本时间。倒计时结束后按时刻表继续，官方更新后同步位置与晚点。</p><a href="https://traininfo.jr-central.co.jp/shinkansen/sp/ja/ti08.html" target="_blank" rel="noopener noreferrer">JR 运行信息</a> · <a href="https://transit.yahoo.co.jp/" target="_blank" rel="noopener noreferrer">Yahoo! 时刻表</a><div id="count"></div></details>
-    <div class="foot">轨道：<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html" target="_blank" rel="noopener noreferrer">国土交通省 N02 2025</a> · CC BY 4.0 · 已处理</div></article><button id="toggle" data-state="paused" aria-expanded="false"><span id="toggle-dot" aria-hidden="true"></span>随行</button>`;
+  ui.innerHTML=PANEL_HTML;
   document.documentElement.append(host);
-  elementOptions(ui.querySelector('#line'),LINES.map(l=>[l.id,l.name]));updateLine();
-  ui.querySelector('#toggle').onclick=()=>{const a=ui.querySelector('article');a.hidden=!a.hidden;ui.querySelector('#toggle').setAttribute('aria-expanded',String(!a.hidden));};
-  ui.querySelector('#source').onchange=updateMode;
-  ui.querySelector('#line').onchange=updateLine;
-  ui.querySelector('#station').onchange=resetBoard;
-  ui.querySelector('#direction').onchange=()=>{revision++;sourceRows=[];renderRows();drawFollowButton();};
-  ui.querySelector('#directions').onclick=()=>task(loadDirections);
-  ui.querySelector('#load').onclick=()=>task(loadTrains);
-  const filterChanged=()=>{selectionRevision++;drawFollowButton();renderRows();};
-  ui.querySelector('#search').oninput=filterChanged;
-  ui.querySelector('#live-direction').onchange=filterChanged;
-  ui.querySelector('#route-scroll').addEventListener('pointerdown',()=>{lastTimelineInteraction=Date.now();});
-  ui.querySelector('#route-scroll').addEventListener('wheel',()=>{lastTimelineInteraction=Date.now();},{passive:true});
-  ui.querySelector('#trains').onchange=()=>{selectionRevision++;drawFollowButton();};
-  ui.querySelector('#delay').onchange=()=>{
-    const delay=Number(ui.querySelector('#delay').value);
-    if(!Number.isFinite(delay)||delay<0||delay>180){setMessage('晚点分钟数应在 0–180 之间');return;}
-    selectionRevision++;
+  elementOptions($('#line'),LINES.map(l=>[l.id,l.name.replace('新干线','')]));elementOptions($('#station'),queryStations(LINES[0]).map(s=>[s,s]));
+  const setOpen=open=>{$('article').hidden=!open;$('#toggle').hidden=open;$('#toggle').setAttribute('aria-expanded',String(open));if(open&&view===null)home();else draw();$(open?'#close':'#toggle').focus({preventScroll:true});};
+  $('#toggle').onclick=()=>setOpen(true);$('#close').onclick=()=>setOpen(false);
+  $('#open-settings').onclick=()=>show('settings');
+  $('#change').onclick=()=>show('board');$('#back').onclick=()=>{setMessage('');home();};
+  for(const b of ui.querySelectorAll('[data-source]'))b.onclick=()=>changeSource(b.dataset.source);
+  for(const b of ui.querySelectorAll('[data-bound]'))b.onclick=()=>{
+    bound=b.dataset.bound;selectionRevision++;for(const other of ui.querySelectorAll('[data-bound]'))other.setAttribute('aria-pressed',String(other===b));renderRows(true);
   };
-  ui.querySelector('#accuracy').onchange=async()=>{
-    const mode=ui.querySelector('#accuracy').value;
-    try {const latest=await storage.get(SESSION_KEY);await saveSession({...latest,accuracyMode:mode});setMessage('显示模式已同步');draw();}
-    catch(e){setMessage('显示模式保存失败：'+e.message);}
+  $('#line').onchange=changeLine;$('#station').onchange=changeStation;$('#load').onclick=()=>void loadBoard();
+  $('#search').oninput=()=>{selectionRevision++;renderRows();};
+  $('#delay').onchange=()=>{selectionRevision++;const delay=Number($('#delay').value);setMessage(!Number.isFinite(delay)||delay<0||delay>180?'晚点分钟数应在 0–180 之间':'');};
+  $('#accuracy').onchange=async()=>{
+    const mode=$('#accuracy').value;
+    try {const latest=await storage.get(SESSION_KEY);await saveSession({...latest,accuracyMode:mode});setMessage('精度设置已同步到所有页面');draw();}
+    catch(e){setMessage('精度设置保存失败：'+e.message);}
   };
-  ui.querySelector('#start').onclick=toggleFollow;
-  ui.querySelector('#refresh-live').onclick=()=>refreshLive({force:true});
+  $('#start').onclick=toggleFollow;
+  $('#refresh-live').onclick=()=>refreshLive({force:true});
   draw();setInterval(draw,1000);
   const menu=typeof GM_registerMenuCommand==='function'?GM_registerMenuCommand:GMAPI.registerMenuCommand?.bind(GMAPI);
-  if(menu)menu('显示新干线随行面板',()=>{ui.querySelector('article').hidden=false;ui.querySelector('#toggle').setAttribute('aria-expanded','true');});
+  if(menu)menu('显示新干线随行面板',()=>setOpen(true));
 }
 if(window.top===window.self){
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();

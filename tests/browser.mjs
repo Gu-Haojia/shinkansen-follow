@@ -12,12 +12,15 @@ const browser=process.env.BROWSER_ENGINE==='webkit'
 const server=http.createServer((req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Geolocation test</title></head><body style="background:#e9eff2;font-family:system-ui;padding:36px"><h1>定位验证页面</h1><p>此页面使用浏览器原有的 Geolocation 调用方式。</p>'+(req.url==='/frame'?'':'<iframe src="/frame" hidden></iframe>')+'</body></html>');});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const url=`http://127.0.0.1:${server.address().port}`;
-const context=await browser.newContext({viewport:{width:1100,height:920},...(process.env.BROWSER_ENGINE==='webkit'?{isMobile:true,hasTouch:true}:{})});
+const context=await browser.newContext({viewport:{width:1100,height:920},colorScheme:process.env.COLOR_SCHEME||'light',...(process.env.BROWSER_ENGINE==='webkit'?{isMobile:true,hasTouch:true}:{})});
 const store=new Map();
-const day=jstDate(),base=midnight(day),minute=Math.floor((Date.now()-base)/60000);
+// Pages and fixtures run at noon in Japan: a sample train that left minutes ago cannot be
+// expressed just after midnight, so the real time of day must not matter.
+const shift=midnight(jstDate())+12*3600000-Date.now(),clock=()=>Date.now()+shift;
+const day=jstDate(clock()),base=midnight(day),minute=Math.floor((clock()-base)/60000);
 const hhmm=n=>String(Math.floor(n/60)*100+n%60).padStart(3,'0');
 const coords={'東京':[139.767,35.681],'品川':[139.738,35.628],'新横浜':[139.617,35.507]};
-const json=p=>`<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({props:{pageProps:{serverTimer:Date.now(),...p}}})}</script>`;
+const json=p=>`<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({props:{pageProps:{serverTimer:clock(),...p}}})}</script>`;
 await context.exposeBinding('__gmGet',(_s,key,fallback)=>store.has(key)?store.get(key):fallback);
 await context.exposeBinding('__gmSet',async(_s,key,value)=>{
   const old=store.get(key);store.set(key,value);
@@ -29,12 +32,13 @@ await context.exposeBinding('__request',async(_s,address)=>{
     const name=u.searchParams.get('q'),coordinate=coords[name];assert(coordinate,'unexpected station '+name);
     return json({lipData:{stationFeatures:[{Name:name,Geometry:[{Type:'point',Coordinates:coordinate}],TransitSearchInfo:{Detail:{StationId:{'東京':'1','品川':'2','新横浜':'3'}[name],StationInfo:{RailGroup:[{RailName:'ＪＲ東海道新幹線',RailId:'100',Direction:'新横浜'}]}}}}]}});
   }
-  if(u.pathname==='/timetable/1/100')return json({timetableItem:{railName:'ＪＲ東海道新幹線',driveDayKind:'2',master:{destination:[{id:'1',name:'新横浜'}]},hourTimeTable:[{hour:String(Math.floor((minute-20)/60)),minTimeTable:[{minute:String((minute-20)%60),trainName:'のぞみ123号',trainId:'123',destinationId:'1'}]}]}});
-  if(u.pathname==='/timetable/1/100/123')return json({timetableStationTrainResult:{timetable:{displayName:'新幹線 のぞみ123号',driveComment:'',stopStation:[{stationName:'東京',stationCode:'1',arrivalTime:null,departureTime:hhmm(minute-20)},{stationName:'品川',stationCode:'2',arrivalTime:hhmm(minute-14),departureTime:hhmm(minute-13)},{stationName:'新横浜',stationCode:'3',arrivalTime:hhmm(minute+20),departureTime:null}]}}});
-  if(u.pathname.endsWith('train_location_info.json'))return JSON.stringify({trainLocationInfo:{datetime:Date.now()/1000,atStation:{bounds:{1:[],2:[]}},betweenStation:{bounds:{1:[],2:[{station:'2',trains:[{train:'6',trainNumber:'123',delay:0}]}]}}}});
+  if(u.pathname==='/timetable/1/100')return json({timetableItem:{railName:'ＪＲ東海道新幹線',driveDayKind:'2',master:{destination:[{id:'1',name:'新横浜'}]},hourTimeTable:[{hour:String(Math.floor((minute-13)/60)),minTimeTable:[{minute:String((minute-13)%60),trainName:'のぞみ123号',trainId:'123',destinationId:'1'}]}]}});
+  if(u.pathname==='/timetable/1/100/123')return json({timetableStationTrainResult:{timetable:{displayName:'新幹線 のぞみ123号',driveComment:'',stopStation:[{stationName:'東京',stationCode:'1',arrivalTime:null,departureTime:hhmm(minute-13)},{stationName:'品川',stationCode:'2',arrivalTime:hhmm(minute-6),departureTime:hhmm(minute-5)},{stationName:"新横浜",stationCode:'3',arrivalTime:hhmm(minute+6),departureTime:null}]}}});
+  if(u.pathname.endsWith('train_location_info.json'))return JSON.stringify({trainLocationInfo:{datetime:clock()/1000,atStation:{bounds:{1:[],2:[]}},betweenStation:{bounds:{1:[],2:[{station:'2',trains:[{train:'6',trainNumber:'123',delay:0}]}]}}}});
   throw new Error('Unexpected network URL '+address);
 });
 await context.addInitScript({content:`
+  if(!Date.shifted){const Real=Date;Date=class extends Real{constructor(...a){if(a.length)super(...a);else super(Real.now()+${shift});}static now(){return Real.now()+${shift};}};Date.shifted=true;}
   window.__listeners={};window.__nativeCalls=0;window.unsafeWindow=window;
   window.GM_getValue=(k,d)=>window.__gmGet(k,d);window.GM_setValue=(k,v)=>window.__gmSet(k,v);
   window.GM_addValueChangeListener=(k,fn)=>(window.__listeners[k]??=[]).push(fn);
@@ -62,14 +66,14 @@ try{
   console.log('PASS new pages start collapsed and can expand');
   assert.equal((await readPosition(page)).error,2);
   console.log('PASS initial state blocks native location');
-  await page.locator('#source').selectOption('schedule');
-  await page.locator('#directions').click();
-  await page.waitForFunction(()=>document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#direction').value==='100');
-  await page.locator('#load').click();
-  await page.locator('#trains option[value="1/100/123"]').waitFor({state:'attached'});
-  await page.locator('#trains').selectOption('1/100/123');
-  assert.equal(await page.locator('#prepare').count(),0);
+  await page.locator('[data-source="schedule"]').click();
+  await page.locator('#direction [data-group="100"][aria-pressed="true"]').waitFor();
+  await page.locator('#trains [data-key="1/100/123"]').click();
+  assert.equal(await page.locator('#trains [aria-selected="true"]').count(),1);
+  assert.deepEqual(await page.locator('#trains').evaluate(list=>[...list.children].map(n=>n.className)),['train','now-line']);
   await page.waitForFunction(()=>!document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#start').disabled);
+  await mkdir(new URL('../test-results/',import.meta.url),{recursive:true});
+  await page.locator('article').screenshot({path:new URL('../test-results/picker.png',import.meta.url).pathname});
   await page.locator('#start').click();
   await page.waitForFunction(()=>document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#active').textContent==='のぞみ123号');
   const first=await readPosition(page);assert(first.coords.latitude>35 && first.coords.latitude<36);
@@ -89,14 +93,19 @@ try{
     const previewDir=process.env.DOCS_SCREENSHOTS_DIR;
     await mkdir(previewDir,{recursive:true});
     await page.setViewportSize({width:1100,height:1400});
-    await page.locator('article').screenshot({path:previewDir+'/following.png'});
-    await page.locator('#toggle').screenshot({path:previewDir+'/following-toggle.png'});
+    await page.waitForTimeout(400);await page.locator('article').screenshot({path:previewDir+'/following.png'});
+    await page.locator('#close').click();await page.locator('#toggle').screenshot({path:previewDir+'/following-toggle.png'});await page.locator('#toggle').click();
     await page.setViewportSize({width:1100,height:920});
   }
   await page.reload();assert((await readPosition(page)).coords);
   assert.equal(await page.locator('article').isVisible(),false);
   await page.locator('#toggle').click();
+  assert.equal(await page.locator('#journey').isVisible(),true,'a following page opens on the journey');assert.equal(await page.locator('#picker').isVisible(),false);
   console.log('PASS new tab and reload retain trip and start with panel collapsed');
+  await page.locator('#change').click();assert.equal(await page.locator('#picker').isVisible(),true);
+  await page.locator('#back').click();await page.locator('#open-settings').click();assert.equal(await page.locator('#settings').isVisible(),true);
+  await page.locator('#back').click();assert.equal(await page.locator('#journey').isVisible(),true);
+  console.log('PASS train list and settings open and return');
   await mkdir(new URL('../test-results/',import.meta.url),{recursive:true});
   await page.screenshot({path:new URL('../test-results/desktop.png',import.meta.url).pathname});
   await page.setViewportSize({width:390,height:844});await page.screenshot({path:new URL('../test-results/mobile.png',import.meta.url).pathname});
@@ -107,7 +116,8 @@ try{
   });
   assert.equal((await readPosition(page)).error,2);assert.equal((await readPosition(second)).error,2);console.log('PASS switch pauses across tabs and continues blocking');
   assert.equal(await page.locator('#start').getAttribute('aria-checked'),'false');
-  if(process.env.DOCS_SCREENSHOTS_DIR)await page.locator('#toggle').screenshot({path:process.env.DOCS_SCREENSHOTS_DIR+'/paused-toggle.png'});
+  await page.waitForTimeout(400);await page.locator('article').screenshot({path:new URL('../test-results/paused.png',import.meta.url).pathname});
+  if(process.env.DOCS_SCREENSHOTS_DIR){await page.locator('#close').click();await page.locator('#toggle').screenshot({path:process.env.DOCS_SCREENSHOTS_DIR+'/paused-toggle.png'});await page.locator('#toggle').click();}
   await page.locator('#start').click();
   await page.waitForFunction(()=>{
     const button=document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#start');
@@ -115,10 +125,10 @@ try{
   });
   assert((await readPosition(page)).coords);assert((await readPosition(second)).coords);
   assert.equal(await page.locator('#start').getAttribute('aria-checked'),'true');
-  assert.equal(await page.locator('#state').textContent(),'東京 → 新横浜');
+  assert.equal(await page.locator('#from').textContent()+await page.locator('#to').textContent(),'東京新横浜');
   console.log('PASS same switch resumes saved train and shows journey endpoints');
   // An older official report now continues along the saved timetable.
-  const route=makeRoute([[139,35],[140,35]]),now=Date.now();
+  const route=makeRoute([[139,35],[140,35]]),now=clock();
   const stale={active:true,trip:{geometrySource:TRACK_DATA.meta.id,id:'stale',name:'test',mode:'live',clockOffset:0,loadedAt:now,route,waypoints:[{name:'A',meters:0},{name:'B',meters:route.length}],stops:[{name:'A',arrival:now-600000,departure:now-600000,meters:0},{name:'B',arrival:now+600000,departure:now+600000,meters:route.length}],live:{from:'A',to:'B',atStation:false,observedAt:now-200000,delay:0}}};
   await page.evaluate(s=>GM_setValue('shinkansen-session-v1',s),stale);assert((await readPosition(page)).coords);console.log('PASS older live report continues timetable projection');
   await page.evaluate(s=>GM_setValue('shinkansen-session-v1',{...s,trip:{...s.trip,live:{missing:true,observedAt:Date.now()}}}),stale);
@@ -140,12 +150,12 @@ try{
   const fits=()=>mobile.evaluate(()=>{
     const root=document.querySelector('#shinkansen-follow-panel').shadowRoot;
     const v=window.visualViewport;
-    return ['article','#toggle'].every(selector=>{
+    return ['article'].every(selector=>{
       const b=root.querySelector(selector).getBoundingClientRect();
       return b.top>=v.offsetTop && b.left>=v.offsetLeft && b.bottom<=v.offsetTop+v.height+.5 && b.right<=v.offsetLeft+v.width+.5;
     });
   });
-  assert(await fits(),'panel and toggle must fit Safari visible viewport');
+  assert(await fits(),'panel must fit Safari visible viewport');
   await mobile.evaluate(()=>{
     Object.assign(window.visualViewport,{width:320,height:280,offsetTop:180,offsetLeft:30});
     window.visualViewport.dispatchEvent(new Event('resize'));
@@ -156,8 +166,8 @@ try{
     return a.height<280 && a.top>=180;
   });
   assert(await fits(),'panel must refit after keyboard, zoom or toolbar changes');
-  assert(await mobile.locator('article').evaluate(a=>a.scrollHeight>a.clientHeight),'overflow must scroll inside panel');
-  await mobile.locator('#toggle').click();
+  assert(await mobile.locator('#face').evaluate(a=>a.scrollHeight>a.clientHeight),'overflow must scroll inside panel');
+  assert.equal(await mobile.locator('#toggle').isVisible(),false);await mobile.locator('#close').click();
   assert.equal(await mobile.locator('article').isVisible(),false);
   assert.equal(await mobile.locator('#toggle').isVisible(),true);
   assert(await mobile.evaluate(()=>document.elementFromPoint(60,240)!==document.getElementById('shinkansen-follow-panel')),'collapsed overlay must not intercept webpage input');

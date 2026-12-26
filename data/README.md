@@ -33,3 +33,7 @@ npm test
 ```
 
 更新年度时需要先审阅官方数据基准和结构，再修改构建器的源文件名、元数据与几何版本，重新执行全线路连接和贴轨测试。
+
+## 沿线海拔
+
+`source/gsi-elevation-cache.json` 保存从[国土地理院标高 API](https://maps.gsi.go.jp/development/elevation_s.html) 取得的地面高度（出典：国土地理院），键为经度、纬度。`npm run build:elevation` 沿每个站间区间每约 2 公里取样，按铁路坡度上限修正后写入 `src/elevation-data.js`；缓存齐全时不联网。结果是近似轨面高度，不是测量值。

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installGeolocation, positionForWeb } from '../src/geolocation.js';
+import { installGeolocation } from '../src/geolocation.js';
 
 test('missing position reports error asynchronously without touching native methods',async()=>{
   let native=0;const geo={getCurrentPosition(){native++;},watchPosition(){native++;},clearWatch(){native++;}};
@@ -23,19 +23,6 @@ test('clearing a watch before its first callback prevents delivery',async()=>{
   await new Promise(r=>setTimeout(r,20));assert.equal(callbacks,0);h.dispose();
 });
 
-// Regression from Google Maps: large route uncertainty yields a coarse-location
-// warning. Marker mode must change only the synthetic accuracy, not the estimate.
-test('map marker presentation preserves source uncertainty and coordinates',()=>{
-  const source={coords:{latitude:35,longitude:138,accuracy:48000,speed:70},timestamp:123};
-  const marker=positionForWeb(source,'marker');
-  assert.equal(marker.coords.accuracy,30);assert.equal(source.coords.accuracy,48000);
-  assert.deepEqual({...marker.coords,accuracy:48000},source.coords);
-  assert.equal(marker.timestamp,123);assert.equal(positionForWeb(source,'estimated'),source);
-});
-test('map presentation cannot turn a missing or stale position into a success',()=>{
-  const error={error:'stale'};assert.equal(positionForWeb(error,'marker'),error);
-  assert.equal(positionForWeb(null,'marker'),null);
-});
 test('diagnostics distinguish requests, subscriptions and delivered callbacks',async()=>{
   const geo={};const h=installGeolocation({navigator:{geolocation:geo}},()=>({coords:{latitude:35,longitude:138,accuracy:1234},timestamp:1}));
   try {
@@ -44,5 +31,22 @@ test('diagnostics distinguish requests, subscriptions and delivered callbacks',a
     assert.equal(h.status().gets,1);assert.equal(h.status().watchCalls,1);
     assert.equal(h.status().activeWatches,1);assert.equal(h.status().successes,2);
     assert.equal(h.status().failures,0);geo.clearWatch(id);assert.equal(h.status().activeWatches,0);
+  } finally {h.dispose();}
+});
+
+test('fixes arrive on an uneven receiver clock and every caller shares the latest one',async()=>{
+  const geo={};let n=0;const h=installGeolocation({navigator:{geolocation:geo}},()=>({coords:{latitude:35+(++n)/1e4,longitude:138,accuracy:6},timestamp:Date.now()}));
+  try {
+    const seen=[],other=[];
+    const id=geo.watchPosition(p=>seen.push({at:Date.now(),lat:p.coords.latitude}));geo.watchPosition(p=>other.push(p.coords.latitude));
+    await new Promise(r=>setTimeout(r,300));
+    // Between fixes a one-shot request gets the fix the watches already have.
+    const once=await new Promise(r=>geo.getCurrentPosition(p=>r(p.coords.latitude)));
+    assert.equal(seen.length,1);assert.equal(once,seen[0].lat);assert.deepEqual(other,[seen[0].lat]);
+    await new Promise(r=>setTimeout(r,4400));
+    assert(seen.length>=3 && seen.length<=5,'fixes in 4.7 s: '+seen.length);
+    assert.deepEqual(other,seen.map(s=>s.lat));
+    for(let i=1;i<seen.length;i++){const gap=seen[i].at-seen[i-1].at;assert(gap>=980 && gap<=2060,'gap '+gap);}
+    geo.clearWatch(id);const count=seen.length;await new Promise(r=>setTimeout(r,2200));assert.equal(seen.length,count);
   } finally {h.dispose();}
 });

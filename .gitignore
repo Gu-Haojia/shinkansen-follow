@@ -6,3 +6,6 @@ test-results/
 .env.*
 *.log
 data/source/*.html
+*.pem
+*.crx
+dist/extension/

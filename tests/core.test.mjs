@@ -50,7 +50,7 @@ test('before departure / after terminal never generate fake running coordinates'
 test('positions move continuously and stop at scheduled platforms',()=>{
   const trip=fixture();const a=estimate(trip,base+100000),b=estimate(trip,base+200000);
   assert(b.coords.longitude>a.coords.longitude);assert(a.coords.speed>0);
-  const stop=estimate(trip,base+650000);assert.equal(stop.coords.speed,0);assert.equal(stop.coords.heading,null);assert.equal(stop.coords.longitude,139.5);
+  const stop=estimate(trip,base+650000);assert.equal(stop.coords.speed,0);assert(Math.abs(stop.coords.heading-90)<1,"a standing train keeps the track bearing");assert.equal(stop.coords.longitude,139.5);
 });
 test('manual delay shifts scheduled progression',()=>{
   const a=fixture(),b={...a,manualDelay:2};

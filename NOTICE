@@ -21,3 +21,9 @@ is not an official MLIT product. Processing details are in data/README.md.
 
 Timetables and train status are fetched at runtime from JR Central and
 Yahoo! Transit. Rights remain with the respective data owners.
+
+Elevation profiles (src/elevation-data.js, data/source/gsi-elevation-cache.json) are
+derived from the Geospatial Information Authority of Japan elevation API
+(出典：国土地理院 標高API, https://maps.gsi.go.jp/development/elevation_s.html),
+used under the GSI Website Terms of Use. This project sampled ground heights along
+the saved tracks and limited them to railway gradients; the result is approximate.
