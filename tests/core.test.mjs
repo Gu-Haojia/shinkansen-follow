@@ -44,8 +44,20 @@ test('motion integrates exactly to total segment and accelerates from zero',()=>
   assert.equal(motion(0,600).derivative,0);assert.equal(motion(1,600).derivative,0);
   assert(Math.abs(motion(.5,600).progress-.5)<1e-10);
 });
-test('before departure / after terminal never generate fake running coordinates',()=>{
-  const trip=fixture();assert.match(estimate(trip,base-1).error,/尚未发车/);assert.match(estimate(trip,base+1320001).error,/终点/);
+test('a train followed before departure waits at its first station',()=>{
+  const trip={...fixture(),loadedAt:base-14*3600000},origin=estimate(fixture(),base+1).coords;
+  for(const ahead of [1,60000,13*3600000]){
+    const p=estimate(trip,base-ahead);
+    assert.equal(p.error,undefined);assert.equal(p.coords.speed,0);assert.equal(p.progress,0);assert.equal(p.timing.phase,'dwell');assert.equal(p.timing.nextIndex,0);
+    assert(distance([p.coords.longitude,p.coords.latitude],[origin.longitude,origin.latitude])<1);
+  }
+  assert(estimate(trip,base+100000).coords.speed>0,'and leaves on time');
+  // A manual delay holds it there for as long; an old timetable still expires after its run.
+  assert.equal(estimate({...trip,manualDelay:5},base+200000).coords.speed,0);
+  assert.match(estimate(trip,base+1320000+3*3600000+1).error,/过期/);
+});
+test('after terminal never generates fake running coordinates',()=>{
+  const trip=fixture();assert.match(estimate(trip,base+1320001).error,/终点/);
 });
 test('positions move continuously and stop at scheduled platforms',()=>{
   const trip=fixture();const a=estimate(trip,base+100000),b=estimate(trip,base+200000);

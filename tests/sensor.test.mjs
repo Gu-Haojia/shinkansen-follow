@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { observe, drift, receiverAccuracy, seedOf } from '../src/sensor.js';
+import { observe, drift, receiverAccuracy, seedOf, accuracyRange, DEFAULT_RANGE } from '../src/sensor.js';
 import { distance, bearing } from '../src/core.js';
 
 // A train heading due west at 73 m/s, as in the recorded trace.
@@ -58,4 +58,25 @@ test('the same moment, place and train give the same fix; another train does not
   assert.notDeepEqual(observe(at(3),{now:T,seed:seedOf('a')}).coords,observe(at(3),{now:T,seed:seedOf('b')}).coords);
   const signal=Array.from({length:4096},(_,i)=>drift(i/8,3));
   assert(signal.every(v=>v>=-1 && v<=1));
+});
+
+test('accuracy stays inside the chosen range and uses all of it',()=>{
+  const spread=range=>run(3600,1,{range}).map(p=>p.coords.accuracy);
+  for(const range of [undefined,[20,60],[3,4],[500,100]]){
+    const values=spread(range),[low,high]=accuracyRange(range),[lo,hi]=[Math.min(...values),Math.max(...values)];
+    assert(lo>low && hi<high,`${range}: ${lo}..${hi}`);assert(hi-lo>(high-low)*.7);assert.equal(new Set(values).size,values.length);
+  }
+  // The default leaves ordinary readings exactly as the receiver model gives them.
+  const plain=run(600).filter(p=>p.coords.accuracy>5.3 && p.coords.accuracy<7.4);assert(plain.length>200);
+  assert.deepEqual(accuracyRange(null),DEFAULT_RANGE);assert.deepEqual(accuracyRange(['','8']),DEFAULT_RANGE);assert.deepEqual(accuracyRange(['30','10']),[10,30]);
+  assert.deepEqual(accuracyRange([.5,.8]),[2,3]);assert.deepEqual(accuracyRange([9,9]),[9,10]);assert.deepEqual(accuracyRange([1,1e9]),[2,5000]);
+});
+
+test('a train waiting at a platform wanders by metres and never repeats a fix',()=>{
+  const still={...at(0),coords:{...at(0).coords,speed:0}},fixes=Array.from({length:150},(_,i)=>observe(still,{now:T+i*2000,seed:5}).coords);
+  assert.equal(new Set(fixes.map(f=>f.latitude+','+f.longitude)).size,150);
+  assert(span(fixes.map(f=>f.latitude))*111320>3 && span(fixes.map(f=>f.latitude))*111320<14);
+  assert(span(fixes.map(f=>f.longitude))*91020>3 && span(fixes.map(f=>f.longitude))*91020<14);
+  for(let i=1;i<150;i++)assert(distance([fixes[i-1].longitude,fixes[i-1].latitude],[fixes[i].longitude,fixes[i].latitude])<3,'a wander, not a jump');
+  for(const key of ['accuracy','altitude','heading','speed'])assert(new Set(fixes.map(f=>f[key])).size>140,key+' varies');
 });

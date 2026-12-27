@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         新干线随行 · Shinkansen Follow
 // @namespace    local.shinkansen-follow
-// @version      0.7.0
+// @version      0.7.1
 // @license      MIT
 // @homepageURL  https://github.com/Gu-Haojia/shinkansen-follow
 // @supportURL   https://github.com/Gu-Haojia/shinkansen-follow/issues
@@ -303,7 +303,9 @@ function sectionMotion(f,seconds,meters,seed=''){
 const sectionSeed=(trip,a,b)=>`${trip.name||''}|${a.name}|${b.name}`;
 function schedulePosition(trip, now) {
   const stops = trip.stops, first = stops[0], last = stops.at(-1);
-  if (now < first.departure || now > last.arrival) return null;
+  // Followed ahead of time, the passenger is already on the platform of the first station.
+  if (now < first.departure) return { meters:first.meters, speed:0, section:`${first.name} 待发车`, phase:'dwell', currentIndex:0, nextIndex:0 };
+  if (now > last.arrival) return null;
   for (let i = 0; i < stops.length; i++) {
     const a = stops[i], b = stops[i + 1];
     if (now >= a.arrival && now < a.departure) return { meters:a.meters, speed:0, section:`${a.name} 停站`, phase:'dwell', currentIndex:i, nextIndex:i };
@@ -340,7 +342,6 @@ function tripMotion(trip,now){
     if(live.missing)return {error:'官方列表中已无此列车；定位已拦截'};
     const a=trip.waypoints.find(w=>w.name===live.from),b=trip.waypoints.find(w=>w.name===live.to);
     if(!a || !b)return {error:'官方区间不在本次路径中；定位已拦截'};
-    if(now-delayMs<first.departure)return {error:'列车尚未发车；定位已拦截'};
     if(live.atStation){
       const index=stops.findIndex(s=>s.name===live.from),stop=stops[index];
       if(stop){
@@ -361,14 +362,16 @@ function tripMotion(trip,now){
   // Official information corrects the timetable at its observation time.
   // Between reports, arrivals, dwell and departures all advance on that clock.
   const p=schedulePosition(trip,now-delayMs);
-  if(!p)return now-delayMs<first.departure?{error:'列车尚未发车；定位已拦截'}:{error:'列车已到达终点；定位已拦截',completed:true};
+  if(!p)return {error:'列车已到达终点；定位已拦截',completed:true};
   return {...p,delayMs,delayMinutes};
 }
 function estimate(trip, localNow = Date.now()) {
   if (!trip || !trip.route || !trip.stops || trip.stops.length < 2) return { error: '尚未选择车次；定位已拦截' };
   if (trip.geometrySource !== TRACK_DATA.meta.id) return { error: '轨道数据已更新，请重新读取车次；旧直线路径已拦截' };
   const now = localNow + (trip.clockOffset || 0);
-  if (now - trip.loadedAt > 12 * 60 * MINUTE || now < trip.loadedAt - MINUTE) return { error: '时刻表已过期，请重新选择车次' };
+  // A day's timetable stays good until its own train has run, however early it was picked.
+  const expires = Math.max(trip.loadedAt + 12 * 60 * MINUTE, trip.mode === 'live' ? 0 : trip.stops.at(-1).arrival + 3 * 60 * MINUTE);
+  if (now > expires || now < trip.loadedAt - MINUTE) return { error: '时刻表已过期，请重新选择车次' };
   const p=tripMotion(trip,now);if(p.error)return p;
   const {meters,speed,section}=p;
   let accuracy=10000;
@@ -619,19 +622,37 @@ function receiverAccuracy(seconds,channel) {
   return Math.max(4.2,value);
 }
 
+// The span the page is told, in metres. Untouched, the receiver above lives between 5 and 8;
+// another range stretches the same behaviour to fit, easing off before either end.
+const DEFAULT_RANGE=[5,8];
+function accuracyRange(range) {
+  const [a,b]=Array.isArray(range)?range.map(Number):[];
+  if (!(a>0) || !(b>0) || !Number.isFinite(a+b)) return DEFAULT_RANGE;
+  const low=Math.min(4999,Math.max(2,Math.min(a,b)));
+  return [low,Math.min(5000,Math.max(low+1,a,b))];
+}
+function fitAccuracy(metres,range) {
+  const [low,high]=accuracyRange(range), t=(metres-DEFAULT_RANGE[0])/(DEFAULT_RANGE[1]-DEFAULT_RANGE[0]);
+  const eased=t<.1?.1*Math.exp((t-.1)/.1):t>.8?1-.2*Math.exp((.8-t)/.2):t;
+  return low+(high-low)*eased;
+}
+
 // mode 'marker' reports receiver-grade accuracy so maps draw a tight marker; 'estimated'
 // passes the route estimate's own uncertainty through. The result is a pure function of
 // time, place and seed: every page following the same train reads the same fix.
-function observe(value, {mode='marker',now=Date.now(),seed=0}={}) {
+function observe(value, {mode='marker',range,now=Date.now(),seed=0}={}) {
   const c=value?.coords;
   if (!c || value.error || !Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)) return value;
   const t=now/1000, ch=(seed>>>0)%1000*16, heading=Number.isFinite(c.heading)?c.heading:0, speed=Number.isFinite(c.speed)?c.speed:0;
-  const accuracy=mode==='estimated'&&Number.isFinite(c.accuracy)?c.accuracy*(1+.1*drift(t/25,ch+5)):receiverAccuracy(t,ch+5);
+  const accuracy=mode==='estimated'&&Number.isFinite(c.accuracy)?c.accuracy*(1+.1*drift(t/25,ch+5)):fitAccuracy(receiverAccuracy(t,ch+5),range);
   // Across the track: the saved line is not the rail the train is on, and the gap changes
   // along the route. Along it and on top: receiver noise.
   const along=Number.isFinite(value.meters)?value.meters:0;
   const across=18*drift(along/700,ch)+1.1*drift(t/5,ch+1), ahead=1.2*drift(t/4,ch+2);
-  const h=heading*Math.PI/180, east=ahead*Math.sin(h)+across*Math.cos(h), north=ahead*Math.cos(h)-across*Math.sin(h);
+  // At a platform reflections off the roof and the train itself pull a still receiver around
+  // by several metres; the effect fades as the train gets going.
+  const still=1/(1+(speed/4)**2);
+  const h=heading*Math.PI/180, east=ahead*Math.sin(h)+across*Math.cos(h)+5*still*drift(t/18,ch+12), north=ahead*Math.cos(h)-across*Math.sin(h)+5*still*drift(t/18,ch+13);
   const coords={...c,
     latitude:c.latitude+north/111320,
     longitude:c.longitude+east/(111320*Math.cos(c.latitude*Math.PI/180)),
@@ -723,6 +744,7 @@ input::placeholder{color:var(--faint)}
 .now-line{display:flex;align-items:center;gap:8px;padding:2px 22px 2px 27px;font-size:10px;color:var(--gate)}.now-line i{font-size:1.1em}.now-line::after{content:"";flex:1;border-top:1px solid}
 .list-foot{margin-top:7px;font-size:10px;color:#3f484c;min-height:14px}.list-foot i{font-size:1.12em}
 #settings label{margin-top:12px}
+.range{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end}.range button{height:27px;font-size:11.5px;text-decoration:underline;text-underline-offset:2px}.range button:disabled{color:var(--faint);text-decoration:none}
 #settings ol{margin:12px 0 0;padding-left:15px;font-size:10.5px;line-height:1.75;color:#3f484c}#settings a{color:inherit;text-underline-offset:2px}
 .foot{margin-top:5px;font-size:10.5px;color:#3f484c}
 
@@ -741,7 +763,7 @@ input::placeholder{color:var(--faint)}
 #toggle-text{overflow:hidden;text-overflow:ellipsis}#toggle-speed:empty{display:none}
 #toggle[data-state="paused"] #toggle-speed,#toggle[data-state="error"] #toggle-speed{color:var(--gate)}
 
-@media(pointer:coarse){select,input{font-size:16px;height:42px}.pick button,.chips button{min-height:38px;padding:0 11px}.chips{margin-left:-11px}.train{height:44px;padding-top:11px}.actions button{height:44px}#toggle{height:44px}}
+@media(pointer:coarse){select,input{font-size:16px;height:42px}.pick button,.chips button{min-height:38px;padding:0 11px}.chips{margin-left:-11px}.train{height:44px;padding-top:11px}.actions button{height:44px}.range button{height:42px}#toggle{height:44px}}
 </style>
 <article hidden lang="zh-CN" aria-label="新干线随行">
   <div id="face">
@@ -770,7 +792,8 @@ input::placeholder{color:var(--faint)}
     <section id="settings" class="ticket" hidden aria-label="设置与来源"><div class="sheet">
       ${paper('shinkansen-stock-3',[[20,60],[210,48],[300,130],[70,160],[200,230]])}
       <div class="kind"><span>ご案内</span></div>
-      <label>交给网页的定位精度<select id="accuracy"><option value="marker">卫星定位精度・约 5–8 米</option><option value="estimated">列车推算范围</option></select></label>
+      <label>交给网页的定位精度<select id="accuracy"><option value="marker">卫星定位精度</option><option value="estimated">列车推算范围</option></select></label>
+      <div id="range" class="range"><label>最小 米<input id="range-low" type="number" inputmode="decimal" min="2" max="4999" step="any"></label><label>最大 米<input id="range-high" type="number" inputmode="decimal" min="3" max="5000" step="any"></label><button id="range-reset">恢复默认</button></div>
       <div id="precision" class="foot"></div>
       <ol>
         <li>位置沿内置铁路曲线推算，速度按列车加减速特性与时刻表求解，并模拟车上手机的定位读数。所有时间为日本时间。</li>
@@ -876,7 +899,7 @@ let session=null;
 const pageWindow=typeof unsafeWindow==='undefined' ? window : unsafeWindow;
 const realm={clone:typeof cloneInto==='function'?cloneInto:null,export:typeof exportFunction==='function'?exportFunction:null};
 const resolvePosition=()=>session?.active ? estimate(session.trip) : {error:'跟随已暂停或尚未选择车次；真实定位已拦截'};
-const resolveWebPosition=()=>observe(resolvePosition(),{mode:session?.accuracyMode,seed:seedOf(session?.trip?.id)});
+const resolveWebPosition=()=>observe(resolvePosition(),{mode:session?.accuracyMode,range:session?.accuracyRange,seed:seedOf(session?.trip?.id)});
 const hook=installGeolocation(pageWindow,resolveWebPosition,realm);
 const frameHooks=new WeakMap();
 function guardFrames(root){
@@ -933,6 +956,8 @@ const provider=new Provider(request,storage);
 let sourceRows=[], selectedStation=null, selectedGroup=null, revision=0, selectionRevision=0, ui;
 // view: null until the panel is first opened, then 'journey', 'board' or 'settings'.
 let view=null, sourceMode='live', bound='all', selectedKey=null, loading=false, boardError='', stampKind=null, stopsKey=null;
+// The session put aside by 换车, so that 返回 can bring it back.
+let dropped=null;
 const rowKey=row=>row.id||row.name;
 const $=selector=>ui.querySelector(selector);
 // Ticket type: runs of digits are set apart so they can print larger, like the real thing.
@@ -981,8 +1006,8 @@ async function toggleFollow(){
       const latest=await storage.get(SESSION_KEY);
       if(latest?.trip?.id!==previousId || latest?.active!==previousActive)throw new Error('跟随状态已变更，请重新操作');
       if(current!==revision || selection!==selectionRevision)throw new Error('车次选择已变更，请重新跟随');
-      await saveSession({active:true,accuracyMode:latest?.accuracyMode||'marker',trip,controller:TAB_ID,heartbeat:Date.now()});
-      lastRefreshError='';manualRefreshStatus='';setMessage(trip.serviceComment?'运行日备注：'+trip.serviceComment:'');
+      await saveSession({active:true,accuracyMode:latest?.accuracyMode||'marker',accuracyRange:latest?.accuracyRange,trip,controller:TAB_ID,heartbeat:Date.now()});
+      dropped=null;lastRefreshError='';manualRefreshStatus='';setMessage(trip.serviceComment?'运行日备注：'+trip.serviceComment:'');
       $('#start').blur();show('journey');
     }
   }catch(e){
@@ -1026,10 +1051,28 @@ function show(next){
   view=next;
   for(const [name,selector] of [['journey','#journey'],['board','#picker'],['settings','#settings']])$(selector).hidden=name!==view;
   $('#change').hidden=view!=='journey';$('#start').hidden=view==='settings';$('#load').hidden=view!=='board';$('#open-settings').hidden=view==='settings';
-  $('#back').hidden=view==='journey'||(view==='board'&&!session?.trip);
+  $('#back').hidden=view==='journey'||(view==='board'&&!session?.trip&&!dropped);
   $('#face').scrollTop=0;
   if(view==='board' && !sourceRows.length)void loadBoard();
   draw();
+}
+// Changing trains ends the current follow at once: pages get no position until another
+// train is picked, or 返回 restores this one exactly as it was.
+async function changeTrain(){
+  if(followBusy || !session?.trip)return;
+  const previous=session;
+  try{await saveSession({...previous,active:false,trip:null});}
+  catch(e){setMessage('取消跟随失败：'+e.message);return;}
+  dropped=previous;revision++;selectionRevision++;selectedKey=null;sourceRows=[];manualRefreshStatus='';
+  show('board');setMessage(`已取消跟随 ${previous.trip.name}，点「返回」可恢复`);
+}
+async function goBack(){
+  if(view==='board' && dropped && !session?.trip){
+    try{await saveSession({...session,active:dropped.active,trip:dropped.trip});}
+    catch(e){setMessage('恢复失败：'+e.message);return;}
+    dropped=null;
+  }
+  setMessage('');home();
 }
 const home=()=>show(session?.trip?'journey':'board');
 
@@ -1143,7 +1186,7 @@ function drawJourney(trip,tracking){
   print('#departs',`(${clock(from.departure)}発)`);print('#arrives',`(${clock(to.arrival)}着)`);print('#active',trip.name);print('#run-date',`${day.month}月${day.day}日`);
   print('#speed',position.coords?`時速 ${(position.coords.speed*3.6).toFixed(0)}km`:'');
   const next=trip.stops[model.nextIndex]?.name,at=model.targetTime?clock(model.targetTime+(trip.clockOffset||0)):'';
-  print('#eta-title',model.phase==='dwell'?`${next} 停车中 ${at}発`:model.phase==='running'?`下一站 ${next} ${at}着`:model.phase==='arrived'?model.title:'位置暂不可用');
+  print('#eta-title',model.phase==='dwell'?`${next} ${model.nextIndex===0?'待发车':'停车中'} ${at}発`:model.phase==='running'?`下一站 ${next} ${at}着`:model.phase==='arrived'?model.title:'位置暂不可用');
   print('#countdown',model.remainingMs===null?'':`剩余 ${formatCountdown(model.remainingMs)}`);
   const delay=model.delayMinutes??(trip.mode==='live'?trip.live?.delay:trip.manualDelay)??0,fix=tracking?resolveWebPosition().coords:null;
   print('#coords',fix?`北纬 ${fix.latitude.toFixed(5)}  东经 ${fix.longitude.toFixed(5)}${fix.altitude===null?'':`  海拔 ${fix.altitude.toFixed(0)}米`}`:'网页收到「定位不可用」');
@@ -1177,7 +1220,10 @@ function draw(){
   if(view!=='journey')$('#refresh-live').hidden=true;
   if(view==='journey')drawJourney(trip,tracking);
   if(view==='settings'){
-    $('#accuracy').value=session?.accuracyMode || 'marker';
+    const estimated=session?.accuracyMode==='estimated',[low,high]=accuracyRange(session?.accuracyRange);
+    $('#accuracy').value=estimated?'estimated':'marker';$('#range').hidden=estimated;
+    for(const [id,v] of [['#range-low',low],['#range-high',high]])if(ui.activeElement!==$(id))$(id).value=v;
+    $('#range-reset').disabled=low===DEFAULT_RANGE[0]&&high===DEFAULT_RANGE[1];
     setText('#precision',value.coords?`当前 ${resolveWebPosition().coords.accuracy.toFixed(1)} 米 · 推算范围 ${(value.coords.accuracy/1000).toFixed(1)} 公里`:'');
     setText('#count',`本页定位请求 ${status.gets} 次 · 订阅 ${status.watchCalls} 次（活动 ${status.activeWatches}）· 成功 ${status.successes} · 失败 ${status.failures}`);
   }
@@ -1210,7 +1256,7 @@ function mount(){
   const setOpen=open=>{$('article').hidden=!open;$('#toggle').hidden=open;$('#toggle').setAttribute('aria-expanded',String(open));if(open&&view===null)home();else draw();$(open?'#close':'#toggle').focus({preventScroll:true});};
   $('#toggle').onclick=()=>setOpen(true);$('#close').onclick=()=>setOpen(false);
   $('#open-settings').onclick=()=>show('settings');
-  $('#change').onclick=()=>show('board');$('#back').onclick=()=>{setMessage('');home();};
+  $('#change').onclick=changeTrain;$('#back').onclick=goBack;
   for(const b of ui.querySelectorAll('[data-source]'))b.onclick=()=>changeSource(b.dataset.source);
   for(const b of ui.querySelectorAll('[data-bound]'))b.onclick=()=>{
     bound=b.dataset.bound;selectionRevision++;for(const other of ui.querySelectorAll('[data-bound]'))other.setAttribute('aria-pressed',String(other===b));renderRows(true);
@@ -1218,11 +1264,19 @@ function mount(){
   $('#line').onchange=changeLine;$('#station').onchange=changeStation;$('#load').onclick=()=>void loadBoard();
   $('#search').oninput=()=>{selectionRevision++;renderRows();};
   $('#delay').onchange=()=>{selectionRevision++;const delay=Number($('#delay').value);setMessage(!Number.isFinite(delay)||delay<0||delay>180?'晚点分钟数应在 0–180 之间':'');};
-  $('#accuracy').onchange=async()=>{
-    const mode=$('#accuracy').value;
-    try {const latest=await storage.get(SESSION_KEY);await saveSession({...latest,accuracyMode:mode});setMessage('精度设置已同步到所有页面');draw();}
-    catch(e){setMessage('精度设置保存失败：'+e.message);}
+  // Shown at once and saved in order, so finishing one field never undoes what is being
+  // typed in the other; draw() leaves the focused field alone.
+  let saving=Promise.resolve();
+  const saveAccuracy=(range=[$('#range-low').value,$('#range-high').value])=>{
+    const change={accuracyMode:$('#accuracy').value,accuracyRange:accuracyRange(range)};
+    session={...session,...change};draw();
+    saving=saving.then(async()=>{
+      await saveSession({...await storage.get(SESSION_KEY),...change});
+      setMessage(change.accuracyMode==='estimated'?'网页将收到列车推算范围':`网页精度在 ${change.accuracyRange.join('–')} 米之间波动`);draw();
+    }).catch(e=>setMessage('精度设置保存失败：'+e.message));
   };
+  for(const id of ['#accuracy','#range-low','#range-high'])$(id).onchange=()=>saveAccuracy();
+  $('#range-reset').onclick=()=>saveAccuracy(DEFAULT_RANGE);
   $('#start').onclick=toggleFollow;
   $('#refresh-live').onclick=()=>refreshLive({force:true});
   draw();setInterval(draw,1000);

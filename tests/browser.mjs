@@ -13,6 +13,7 @@ const server=http.createServer((req,res)=>{res.setHeader('Content-Type','text/ht
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const url=`http://127.0.0.1:${server.address().port}`;
 const context=await browser.newContext({viewport:{width:1100,height:920},colorScheme:process.env.COLOR_SCHEME||'light',...(process.env.BROWSER_ENGINE==='webkit'?{isMobile:true,hasTouch:true}:{})});
+context.setDefaultTimeout(8000);
 const store=new Map();
 // Pages and fixtures run at noon in Japan: a sample train that left minutes ago cannot be
 // expressed just after midnight, so the real time of day must not matter.
@@ -32,8 +33,9 @@ await context.exposeBinding('__request',async(_s,address)=>{
     const name=u.searchParams.get('q'),coordinate=coords[name];assert(coordinate,'unexpected station '+name);
     return json({lipData:{stationFeatures:[{Name:name,Geometry:[{Type:'point',Coordinates:coordinate}],TransitSearchInfo:{Detail:{StationId:{'東京':'1','品川':'2','新横浜':'3'}[name],StationInfo:{RailGroup:[{RailName:'ＪＲ東海道新幹線',RailId:'100',Direction:'新横浜'}]}}}}]}});
   }
-  if(u.pathname==='/timetable/1/100')return json({timetableItem:{railName:'ＪＲ東海道新幹線',driveDayKind:'2',master:{destination:[{id:'1',name:'新横浜'}]},hourTimeTable:[{hour:String(Math.floor((minute-13)/60)),minTimeTable:[{minute:String((minute-13)%60),trainName:'のぞみ123号',trainId:'123',destinationId:'1'}]}]}});
+  if(u.pathname==='/timetable/1/100')return json({timetableItem:{railName:'ＪＲ東海道新幹線',driveDayKind:'2',master:{destination:[{id:'1',name:'新横浜'}]},hourTimeTable:[{hour:String(Math.floor((minute-13)/60)),minTimeTable:[{minute:String((minute-13)%60),trainName:'のぞみ123号',trainId:'123',destinationId:'1'}]},{hour:String(Math.floor((minute+90)/60)),minTimeTable:[{minute:String((minute+90)%60),trainName:'のぞみ125号',trainId:'125',destinationId:'1'}]}]}});
   if(u.pathname==='/timetable/1/100/123')return json({timetableStationTrainResult:{timetable:{displayName:'新幹線 のぞみ123号',driveComment:'',stopStation:[{stationName:'東京',stationCode:'1',arrivalTime:null,departureTime:hhmm(minute-13)},{stationName:'品川',stationCode:'2',arrivalTime:hhmm(minute-6),departureTime:hhmm(minute-5)},{stationName:"新横浜",stationCode:'3',arrivalTime:hhmm(minute+6),departureTime:null}]}}});
+  if(u.pathname==='/timetable/1/100/125')return json({timetableStationTrainResult:{timetable:{displayName:'新幹線 のぞみ125号',driveComment:'',stopStation:[{stationName:'東京',stationCode:'1',arrivalTime:null,departureTime:hhmm(minute+90)},{stationName:'品川',stationCode:'2',arrivalTime:hhmm(minute+97),departureTime:hhmm(minute+98)},{stationName:"新横浜",stationCode:'3',arrivalTime:hhmm(minute+109),departureTime:null}]}}});
   if(u.pathname.endsWith('train_location_info.json'))return JSON.stringify({trainLocationInfo:{datetime:clock()/1000,atStation:{bounds:{1:[],2:[]}},betweenStation:{bounds:{1:[],2:[{station:'2',trains:[{train:'6',trainNumber:'123',delay:0}]}]}}}});
   throw new Error('Unexpected network URL '+address);
 });
@@ -70,7 +72,7 @@ try{
   await page.locator('#direction [data-group="100"][aria-pressed="true"]').waitFor();
   await page.locator('#trains [data-key="1/100/123"]').click();
   assert.equal(await page.locator('#trains [aria-selected="true"]').count(),1);
-  assert.deepEqual(await page.locator('#trains').evaluate(list=>[...list.children].map(n=>n.className)),['train','now-line']);
+  assert.deepEqual(await page.locator('#trains').evaluate(list=>[...list.children].map(n=>n.className)),['train','now-line','train']);
   await page.waitForFunction(()=>!document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#start').disabled);
   await mkdir(new URL('../test-results/',import.meta.url),{recursive:true});
   await page.locator('article').screenshot({path:new URL('../test-results/picker.png',import.meta.url).pathname});
@@ -102,8 +104,19 @@ try{
   await page.locator('#toggle').click();
   assert.equal(await page.locator('#journey').isVisible(),true,'a following page opens on the journey');assert.equal(await page.locator('#picker').isVisible(),false);
   console.log('PASS new tab and reload retain trip and start with panel collapsed');
-  await page.locator('#change').click();assert.equal(await page.locator('#picker').isVisible(),true);
-  await page.locator('#back').click();await page.locator('#open-settings').click();assert.equal(await page.locator('#settings').isVisible(),true);
+  await page.locator('#change').click();await page.locator('#picker').waitFor();
+  assert.equal((await readPosition(page)).error,2);assert.equal((await readPosition(second)).error,2);
+  await page.locator('#back').click();await page.locator('#journey').waitFor();
+  assert((await readPosition(page)).coords);assert((await readPosition(second)).coords);
+  console.log('PASS changing trains cancels the follow everywhere; returning restores it');
+  await page.locator('#open-settings').click();assert.equal(await page.locator('#settings').isVisible(),true);
+  assert.deepEqual([await page.locator('#range-low').inputValue(),await page.locator('#range-high').inputValue()],['5','8']);assert.equal(await page.locator('#range-reset').isDisabled(),true);
+  await page.locator('#range-high').fill('60');await page.locator('#range-high').blur();await page.locator('#range-low').fill('20');await page.locator('#range-low').blur();
+  await page.waitForFunction(()=>/20–60/.test(document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#message').textContent));
+  const wide=(await readPosition(second)).coords.accuracy;assert(wide>20 && wide<60,'accuracy '+wide);
+  await page.locator('#range-reset').click();await page.waitForFunction(()=>{const root=document.querySelector('#shinkansen-follow-panel').shadowRoot;return /5–8/.test(root.querySelector('#message').textContent) && root.querySelector('#range-high').value==='8';});
+  const back=(await readPosition(second)).coords.accuracy;assert(back>5 && back<8,'accuracy '+back);
+  console.log('PASS accuracy range applies to every page and can be reset');
   await page.locator('#back').click();assert.equal(await page.locator('#journey').isVisible(),true);
   console.log('PASS train list and settings open and return');
   await mkdir(new URL('../test-results/',import.meta.url),{recursive:true});
@@ -127,6 +140,12 @@ try{
   assert.equal(await page.locator('#start').getAttribute('aria-checked'),'true');
   assert.equal(await page.locator('#from').textContent()+await page.locator('#to').textContent(),'東京新横浜');
   console.log('PASS same switch resumes saved train and shows journey endpoints');
+  await page.locator('#change').click();await page.locator('[data-source="schedule"]').click();await page.locator('#trains [data-key="1/100/125"]').waitFor();
+  assert.equal(await page.locator('#start').isDisabled(),true);
+  await page.locator('#trains [data-key="1/100/125"]').click();await page.locator('#start').click();await page.locator('#journey').waitFor();
+  const early=await readPosition(page);assert(Math.abs(early.coords.latitude-35.681)<.002 && Math.abs(early.coords.longitude-139.767)<.003 && early.coords.speed<.2,JSON.stringify(early));
+  assert.match(await page.locator('#eta-title').textContent(),/^東京 待发车/);assert.match(await page.locator('#countdown').textContent(),/^剩余 1:(29|30):/);
+  console.log('PASS a train can be followed before it leaves and waits at its first station');
   // An older official report now continues along the saved timetable.
   const route=makeRoute([[139,35],[140,35]]),now=clock();
   const stale={active:true,trip:{geometrySource:TRACK_DATA.meta.id,id:'stale',name:'test',mode:'live',clockOffset:0,loadedAt:now,route,waypoints:[{name:'A',meters:0},{name:'B',meters:route.length}],stops:[{name:'A',arrival:now-600000,departure:now-600000,meters:0},{name:'B',arrival:now+600000,departure:now+600000,meters:route.length}],live:{from:'A',to:'B',atStation:false,observedAt:now-200000,delay:0}}};

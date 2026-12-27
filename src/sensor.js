@@ -36,19 +36,37 @@ export function receiverAccuracy(seconds,channel) {
   return Math.max(4.2,value);
 }
 
+// The span the page is told, in metres. Untouched, the receiver above lives between 5 and 8;
+// another range stretches the same behaviour to fit, easing off before either end.
+export const DEFAULT_RANGE=[5,8];
+export function accuracyRange(range) {
+  const [a,b]=Array.isArray(range)?range.map(Number):[];
+  if (!(a>0) || !(b>0) || !Number.isFinite(a+b)) return DEFAULT_RANGE;
+  const low=Math.min(4999,Math.max(2,Math.min(a,b)));
+  return [low,Math.min(5000,Math.max(low+1,a,b))];
+}
+export function fitAccuracy(metres,range) {
+  const [low,high]=accuracyRange(range), t=(metres-DEFAULT_RANGE[0])/(DEFAULT_RANGE[1]-DEFAULT_RANGE[0]);
+  const eased=t<.1?.1*Math.exp((t-.1)/.1):t>.8?1-.2*Math.exp((.8-t)/.2):t;
+  return low+(high-low)*eased;
+}
+
 // mode 'marker' reports receiver-grade accuracy so maps draw a tight marker; 'estimated'
 // passes the route estimate's own uncertainty through. The result is a pure function of
 // time, place and seed: every page following the same train reads the same fix.
-export function observe(value, {mode='marker',now=Date.now(),seed=0}={}) {
+export function observe(value, {mode='marker',range,now=Date.now(),seed=0}={}) {
   const c=value?.coords;
   if (!c || value.error || !Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)) return value;
   const t=now/1000, ch=(seed>>>0)%1000*16, heading=Number.isFinite(c.heading)?c.heading:0, speed=Number.isFinite(c.speed)?c.speed:0;
-  const accuracy=mode==='estimated'&&Number.isFinite(c.accuracy)?c.accuracy*(1+.1*drift(t/25,ch+5)):receiverAccuracy(t,ch+5);
+  const accuracy=mode==='estimated'&&Number.isFinite(c.accuracy)?c.accuracy*(1+.1*drift(t/25,ch+5)):fitAccuracy(receiverAccuracy(t,ch+5),range);
   // Across the track: the saved line is not the rail the train is on, and the gap changes
   // along the route. Along it and on top: receiver noise.
   const along=Number.isFinite(value.meters)?value.meters:0;
   const across=18*drift(along/700,ch)+1.1*drift(t/5,ch+1), ahead=1.2*drift(t/4,ch+2);
-  const h=heading*Math.PI/180, east=ahead*Math.sin(h)+across*Math.cos(h), north=ahead*Math.cos(h)-across*Math.sin(h);
+  // At a platform reflections off the roof and the train itself pull a still receiver around
+  // by several metres; the effect fades as the train gets going.
+  const still=1/(1+(speed/4)**2);
+  const h=heading*Math.PI/180, east=ahead*Math.sin(h)+across*Math.cos(h)+5*still*drift(t/18,ch+12), north=ahead*Math.cos(h)-across*Math.sin(h)+5*still*drift(t/18,ch+13);
   const coords={...c,
     latitude:c.latitude+north/111320,
     longitude:c.longitude+east/(111320*Math.cos(c.latitude*Math.PI/180)),

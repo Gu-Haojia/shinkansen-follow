@@ -74,6 +74,7 @@ input::placeholder{color:var(--faint)}
 .now-line{display:flex;align-items:center;gap:8px;padding:2px 22px 2px 27px;font-size:10px;color:var(--gate)}.now-line i{font-size:1.1em}.now-line::after{content:"";flex:1;border-top:1px solid}
 .list-foot{margin-top:7px;font-size:10px;color:#3f484c;min-height:14px}.list-foot i{font-size:1.12em}
 #settings label{margin-top:12px}
+.range{display:grid;grid-template-columns:1fr 1fr auto;gap:12px;align-items:end}.range button{height:27px;font-size:11.5px;text-decoration:underline;text-underline-offset:2px}.range button:disabled{color:var(--faint);text-decoration:none}
 #settings ol{margin:12px 0 0;padding-left:15px;font-size:10.5px;line-height:1.75;color:#3f484c}#settings a{color:inherit;text-underline-offset:2px}
 .foot{margin-top:5px;font-size:10.5px;color:#3f484c}
 
@@ -92,7 +93,7 @@ input::placeholder{color:var(--faint)}
 #toggle-text{overflow:hidden;text-overflow:ellipsis}#toggle-speed:empty{display:none}
 #toggle[data-state="paused"] #toggle-speed,#toggle[data-state="error"] #toggle-speed{color:var(--gate)}
 
-@media(pointer:coarse){select,input{font-size:16px;height:42px}.pick button,.chips button{min-height:38px;padding:0 11px}.chips{margin-left:-11px}.train{height:44px;padding-top:11px}.actions button{height:44px}#toggle{height:44px}}
+@media(pointer:coarse){select,input{font-size:16px;height:42px}.pick button,.chips button{min-height:38px;padding:0 11px}.chips{margin-left:-11px}.train{height:44px;padding-top:11px}.actions button{height:44px}.range button{height:42px}#toggle{height:44px}}
 </style>
 <article hidden lang="zh-CN" aria-label="新干线随行">
   <div id="face">
@@ -121,7 +122,8 @@ input::placeholder{color:var(--faint)}
     <section id="settings" class="ticket" hidden aria-label="设置与来源"><div class="sheet">
       ${paper('shinkansen-stock-3',[[20,60],[210,48],[300,130],[70,160],[200,230]])}
       <div class="kind"><span>ご案内</span></div>
-      <label>交给网页的定位精度<select id="accuracy"><option value="marker">卫星定位精度・约 5–8 米</option><option value="estimated">列车推算范围</option></select></label>
+      <label>交给网页的定位精度<select id="accuracy"><option value="marker">卫星定位精度</option><option value="estimated">列车推算范围</option></select></label>
+      <div id="range" class="range"><label>最小 米<input id="range-low" type="number" inputmode="decimal" min="2" max="4999" step="any"></label><label>最大 米<input id="range-high" type="number" inputmode="decimal" min="3" max="5000" step="any"></label><button id="range-reset">恢复默认</button></div>
       <div id="precision" class="foot"></div>
       <ol>
         <li>位置沿内置铁路曲线推算，速度按列车加减速特性与时刻表求解，并模拟车上手机的定位读数。所有时间为日本时间。</li>

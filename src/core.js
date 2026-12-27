@@ -154,7 +154,9 @@ export function sectionMotion(f,seconds,meters,seed=''){
 const sectionSeed=(trip,a,b)=>`${trip.name||''}|${a.name}|${b.name}`;
 export function schedulePosition(trip, now) {
   const stops = trip.stops, first = stops[0], last = stops.at(-1);
-  if (now < first.departure || now > last.arrival) return null;
+  // Followed ahead of time, the passenger is already on the platform of the first station.
+  if (now < first.departure) return { meters:first.meters, speed:0, section:`${first.name} 待发车`, phase:'dwell', currentIndex:0, nextIndex:0 };
+  if (now > last.arrival) return null;
   for (let i = 0; i < stops.length; i++) {
     const a = stops[i], b = stops[i + 1];
     if (now >= a.arrival && now < a.departure) return { meters:a.meters, speed:0, section:`${a.name} 停站`, phase:'dwell', currentIndex:i, nextIndex:i };
@@ -191,7 +193,6 @@ export function tripMotion(trip,now){
     if(live.missing)return {error:'官方列表中已无此列车；定位已拦截'};
     const a=trip.waypoints.find(w=>w.name===live.from),b=trip.waypoints.find(w=>w.name===live.to);
     if(!a || !b)return {error:'官方区间不在本次路径中；定位已拦截'};
-    if(now-delayMs<first.departure)return {error:'列车尚未发车；定位已拦截'};
     if(live.atStation){
       const index=stops.findIndex(s=>s.name===live.from),stop=stops[index];
       if(stop){
@@ -212,14 +213,16 @@ export function tripMotion(trip,now){
   // Official information corrects the timetable at its observation time.
   // Between reports, arrivals, dwell and departures all advance on that clock.
   const p=schedulePosition(trip,now-delayMs);
-  if(!p)return now-delayMs<first.departure?{error:'列车尚未发车；定位已拦截'}:{error:'列车已到达终点；定位已拦截',completed:true};
+  if(!p)return {error:'列车已到达终点；定位已拦截',completed:true};
   return {...p,delayMs,delayMinutes};
 }
 export function estimate(trip, localNow = Date.now()) {
   if (!trip || !trip.route || !trip.stops || trip.stops.length < 2) return { error: '尚未选择车次；定位已拦截' };
   if (trip.geometrySource !== TRACK_DATA.meta.id) return { error: '轨道数据已更新，请重新读取车次；旧直线路径已拦截' };
   const now = localNow + (trip.clockOffset || 0);
-  if (now - trip.loadedAt > 12 * 60 * MINUTE || now < trip.loadedAt - MINUTE) return { error: '时刻表已过期，请重新选择车次' };
+  // A day's timetable stays good until its own train has run, however early it was picked.
+  const expires = Math.max(trip.loadedAt + 12 * 60 * MINUTE, trip.mode === 'live' ? 0 : trip.stops.at(-1).arrival + 3 * 60 * MINUTE);
+  if (now > expires || now < trip.loadedAt - MINUTE) return { error: '时刻表已过期，请重新选择车次' };
   const p=tripMotion(trip,now);if(p.error)return p;
   const {meters,speed,section}=p;
   let accuracy=10000;
