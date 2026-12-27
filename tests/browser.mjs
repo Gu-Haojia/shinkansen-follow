@@ -46,12 +46,19 @@ await context.addInitScript({content:`
   window.GM_addValueChangeListener=(k,fn)=>(window.__listeners[k]??=[]).push(fn);
   window.GM_registerMenuCommand=()=>{};
   window.GM_xmlhttpRequest=o=>window.__request(o.url).then(responseText=>o.onload({status:200,responseText,finalUrl:o.url}),o.onerror);
-  const attach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){return attach.call(this,{...o,mode:'open'});};
-  for(const name of ['getCurrentPosition','watchPosition','clearWatch']){
-    // A parent frame can install the guard before WebKit runs the child init script.
-    if(Object.getOwnPropertyDescriptor(Geolocation.prototype,name)?.configurable===false)continue;
-    Object.defineProperty(Geolocation.prototype,name,{configurable:true,writable:true,value:function(){window.__nativeCalls++;throw new Error('REAL LOCATION WAS REQUESTED');}});
+  const attach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){this.id='shinkansen-follow-panel';return attach.call(this,{...o,mode:'open'});};
+  // The script may ask the native methods to reject a bad call, but a call that could start a
+  // location request must never reach them.
+  for(const name of ['getCurrentPosition','watchPosition']){
+    const native=Object.getOwnPropertyDescriptor(Geolocation.prototype,name);
+    if(window.__guarded)break;
+    Object.defineProperty(Geolocation.prototype,name,{...native,value:new Proxy(native.value,{apply(target,self,args){
+      const options=args[2],valid=self instanceof Geolocation && typeof args[0]==='function' && (args[1]==null||typeof args[1]==='function') && (options==null||typeof options==='object');
+      if(valid){window.__nativeCalls++;throw new Error('REAL LOCATION WAS REQUESTED');}
+      return Reflect.apply(target,self,args);
+    }})});
   }
+  window.__guarded=true;
   ${source}
 `});
 const errors=[];
@@ -78,7 +85,11 @@ try{
   await page.locator('article').screenshot({path:new URL('../test-results/picker.png',import.meta.url).pathname});
   await page.locator('#start').click();
   await page.waitForFunction(()=>document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#active').textContent==='のぞみ123号');
-  const first=await readPosition(page);assert(first.coords.latitude>35 && first.coords.latitude<36);
+  const permission=()=>page.evaluate(()=>navigator.permissions?.query({name:'geolocation'}).then(s=>s.state,()=>null)??null);
+  const asked=Date.now(),first=await readPosition(page),took=Date.now()-asked;assert(first.coords.latitude>35 && first.coords.latitude<36);
+  assert(took>900 && took<4000,'first fix took '+took);assert(first.coords.accuracy>25 && first.coords.accuracy<80,'first accuracy '+first.coords.accuracy);
+  assert([null,'granted'].includes(await permission()));
+  console.log('PASS the first fix takes a moment, starts coarse and leaves permission granted');
   console.log('PASS one click fetches timetable, builds route and starts following');
   const watcher=await page.evaluate(()=>new Promise(resolve=>{
     let count=0;const samples=[];const id=navigator.geolocation.watchPosition(p=>{
@@ -89,6 +100,29 @@ try{
   const proto=await page.evaluate(()=>new Promise(resolve=>Geolocation.prototype.getCurrentPosition.call(navigator.geolocation,p=>resolve(p.coords.latitude))));assert(proto>35);
   assert.equal((await page.evaluate(()=>new Promise(resolve=>navigator.geolocation.getCurrentPosition(()=>resolve(0),e=>resolve(e.code),{timeout:0})))),3);
   console.log('PASS prototype invocation and timeout semantics');
+  // Everything a page can see of the interface must match an untouched browser.
+  const shape=()=>(async()=>{
+    const out={},g=navigator.geolocation,G=Geolocation.prototype,source=f=>Function.prototype.toString.call(f);
+    const attempt=f=>{try{f();return 'no throw';}catch(e){return e.constructor.name+': '+e.message;}};
+    for(const name of ['getCurrentPosition','watchPosition','clearWatch']){const d=Object.getOwnPropertyDescriptor(G,name);out[name]=[source(g[name]),String(g[name]),g[name].name,g[name].length,d.writable,d.enumerable,d.configurable,'prototype' in g[name],Object.hasOwn(g,name)];}
+    out.toString=[source(Function.prototype.toString),Function.prototype.toString.name,Function.prototype.toString.length];
+    out.throws=[()=>g.getCurrentPosition(),()=>g.getCurrentPosition(5),()=>g.getCurrentPosition(()=>{},5),()=>g.watchPosition(()=>{},null,5),()=>g.clearWatch(),()=>G.getCurrentPosition.call({},()=>{}),()=>G.watchPosition.call(null,()=>{}),()=>G.clearWatch.call({},1)].map(attempt);
+    const p=await new Promise((r,j)=>g.getCurrentPosition(r,j)),e=await new Promise(r=>g.getCurrentPosition(()=>r({}),r,{timeout:0,maximumAge:0}));
+    const kind=o=>[Object.prototype.toString.call(o),Object.keys(o),Reflect.ownKeys(o).length,o.constructor.name];
+    out.position=[kind(p),kind(p.coords),p instanceof GeolocationPosition,p.coords instanceof GeolocationCoordinates];
+    out.json=JSON.stringify(p,(k,v)=>typeof v==='number'||v===null?0:v);
+    out.error=[kind(e),e instanceof GeolocationPositionError,e.code,e.message,e.TIMEOUT];
+    const before=p.coords.latitude;try{p.coords.latitude=1;}catch{/* strict mode */}out.readOnly=p.coords.latitude===before;
+    out.getters=[[GeolocationPosition,'coords'],[GeolocationCoordinates,'latitude'],[GeolocationPositionError,'code']].map(([C,k])=>{const get=Object.getOwnPropertyDescriptor(C.prototype,k).get;return [source(get),get.name,attempt(()=>get.call({}))];});
+    const id=g.watchPosition(()=>{});g.clearWatch(id);out.smallId=Number.isInteger(id)&&id>0&&id<50;
+    if(navigator.permissions){const q=navigator.permissions.query;out.query=[source(q),q.name,q.length,Object.hasOwn(navigator.permissions,'query')];const s=await q.call(navigator.permissions,{name:'geolocation'});out.status=[s.state,Reflect.ownKeys(s).length,source(Object.getOwnPropertyDescriptor(PermissionStatus.prototype,'state').get)];}
+    out.frames=[...document.querySelectorAll('iframe')].map(f=>f.getAttributeNames().filter(n=>/shinkansen/i.test(n)));
+    return out;
+  })();
+  const plain=await browser.newContext({permissions:['geolocation'],geolocation:{latitude:35,longitude:139,accuracy:6}}),untouched=await plain.newPage();await untouched.goto(url);
+  const [ours,theirs]=await Promise.all([page.evaluate(shape),untouched.evaluate(shape)]);await plain.close();
+  assert.deepEqual(ours,theirs);
+  console.log('PASS the interface is indistinguishable in shape from an untouched browser');
   const frame=page.frames().find(f=>f!==page.mainFrame());assert((await readPosition(frame)).coords);console.log('PASS iframe gets simulated coordinates');
   const second=await context.newPage();await second.goto(url);assert((await readPosition(second)).coords);
   if(process.env.DOCS_SCREENSHOTS_DIR){
@@ -115,7 +149,8 @@ try{
   await page.waitForFunction(()=>/20–60/.test(document.querySelector('#shinkansen-follow-panel').shadowRoot.querySelector('#message').textContent));
   const wide=(await readPosition(second)).coords.accuracy;assert(wide>20 && wide<60,'accuracy '+wide);
   await page.locator('#range-reset').click();await page.waitForFunction(()=>{const root=document.querySelector('#shinkansen-follow-panel').shadowRoot;return /5–8/.test(root.querySelector('#message').textContent) && root.querySelector('#range-high').value==='8';});
-  const back=(await readPosition(second)).coords.accuracy;assert(back>5 && back<8,'accuracy '+back);
+  let back;for(let i=0;i<24 && !(back<8);i++){back=(await readPosition(second)).coords.accuracy;if(!(back<8))await second.waitForTimeout(500);}
+  assert(back>5 && back<8,'accuracy '+back);
   console.log('PASS accuracy range applies to every page and can be reset');
   await page.locator('#back').click();assert.equal(await page.locator('#journey').isVisible(),true);
   console.log('PASS train list and settings open and return');
@@ -151,7 +186,7 @@ try{
   const stale={active:true,trip:{geometrySource:TRACK_DATA.meta.id,id:'stale',name:'test',mode:'live',clockOffset:0,loadedAt:now,route,waypoints:[{name:'A',meters:0},{name:'B',meters:route.length}],stops:[{name:'A',arrival:now-600000,departure:now-600000,meters:0},{name:'B',arrival:now+600000,departure:now+600000,meters:route.length}],live:{from:'A',to:'B',atStation:false,observedAt:now-200000,delay:0}}};
   await page.evaluate(s=>GM_setValue('shinkansen-session-v1',s),stale);assert((await readPosition(page)).coords);console.log('PASS older live report continues timetable projection');
   await page.evaluate(s=>GM_setValue('shinkansen-session-v1',{...s,trip:{...s.trip,live:{missing:true,observedAt:Date.now()}}}),stale);
-  assert.match((await readPosition(page)).message,/已无/);console.log('PASS missing train blocks location');
+  assert.equal((await readPosition(page)).error,2);console.log('PASS missing train blocks location');
   for(const p of context.pages())for(const f of p.frames())assert.equal(await f.evaluate(()=>window.__nativeCalls),0);
   assert.deepEqual(errors,[]);console.log('PASS zero native geolocation calls; no browser exceptions');
 

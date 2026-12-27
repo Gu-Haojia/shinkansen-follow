@@ -38,7 +38,9 @@ shasum -a 256 -c SHA256SUMS.txt
 | `src/journey.js` | 行程进度、倒计时和方向筛选 |
 | `src/follow.js` | 选车、暂停、继续与换车状态 |
 | `src/sensor.js` | 把推算位置转换为接收机读数：偏移、精度、噪声 |
-| `src/geolocation.js` | 网页定位接口覆盖与定位节奏 |
+| `src/geolocation.js` | 网页定位接口覆盖、接收机启动过程与定位节奏 |
+| `src/native.js` | 生成与浏览器原生外形一致的方法、位置与错误对象 |
+| `src/permission.js` | 让定位权限的查询结果与网页的实际经历一致 |
 | `src/view.js` | 车票面板的结构与样式 |
 | `src/main.js` | 面板逻辑、存储和跨页面同步 |
 

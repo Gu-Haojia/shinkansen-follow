@@ -10,10 +10,10 @@ import { PANEL_HTML } from './view.js';
 let session=null;
 const pageWindow=typeof unsafeWindow==='undefined' ? window : unsafeWindow;
 const realm={clone:typeof cloneInto==='function'?cloneInto:null,export:typeof exportFunction==='function'?exportFunction:null};
-const resolvePosition=()=>session?.active ? estimate(session.trip) : {error:'跟随已暂停或尚未选择车次；真实定位已拦截'};
-const resolveWebPosition=()=>observe(resolvePosition(),{mode:session?.accuracyMode,range:session?.accuracyRange,seed:seedOf(session?.trip?.id)});
+const resolvePosition=at=>session?.active ? estimate(session.trip,at) : {error:'跟随已暂停或尚未选择车次；真实定位已拦截'};
+const resolveWebPosition=at=>observe(resolvePosition(at),{now:at,mode:session?.accuracyMode,range:session?.accuracyRange,seed:seedOf(session?.trip?.id)});
 const hook=installGeolocation(pageWindow,resolveWebPosition,realm);
-const frameHooks=new WeakMap();
+const frameHooks=new WeakMap(), guardedFrames=new WeakSet();
 function guardFrames(root){
   for(const frame of root.querySelectorAll('iframe,frame')) {
     const attach=()=>{
@@ -26,7 +26,7 @@ function guardFrames(root){
       } catch { /* Cross-origin frames need their own userscript injection. */ }
     };
     attach();
-    if(!frame.dataset.shinkansenFrameGuard){frame.dataset.shinkansenFrameGuard='1';frame.addEventListener('load',attach);}
+    if(!guardedFrames.has(frame)){guardedFrames.add(frame);frame.addEventListener('load',attach);}
   }
 }
 // Best effort for about:blank/srcdoc frames. Synchronous iframe creation can race this observer.
@@ -343,7 +343,6 @@ function draw(){
 
 function mount(){
   const host=document.createElement('div');
-  host.id='shinkansen-follow-panel';
   host.style.cssText='position:fixed;left:0;top:0;z-index:2147483647;display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-end;box-sizing:border-box;pointer-events:none;gap:10px;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));width:100%;height:100%;height:100dvh;';
   const fitViewport=()=>{
     const viewport=window.visualViewport;

@@ -1,1 +1,1 @@
-3f0b9747db1b4e39e536f8d5c5b313c6ab9e6d4fa61899228dbadb202cdd367c  shinkansen-follow.user.js
+27a21f70367b886697039bbbd72d1ae35ec8fffa9b47f7d4b07d3fba58019ea3  shinkansen-follow.user.js

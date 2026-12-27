@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         新干线随行 · Shinkansen Follow
 // @namespace    local.shinkansen-follow
-// @version      0.7.1
+// @version      0.7.2
 // @license      MIT
 // @homepageURL  https://github.com/Gu-Haojia/shinkansen-follow
 // @supportURL   https://github.com/Gu-Haojia/shinkansen-follow/issues
@@ -812,33 +812,171 @@ input::placeholder{color:var(--faint)}
 </article>
 <button id="toggle" lang="zh-CN" data-state="paused" aria-expanded="false"><span id="toggle-text">新干线随行</span><span id="toggle-speed"></span></button>`;
 
-// No reference to the original getCurrentPosition/watchPosition is retained or invoked.
-function installGeolocation(win, resolvePosition, realm = {}) {
-  const watches=new Map(); let sequence=1000000, requests=0, gets=0, watchCalls=0, successes=0, failures=0, lastResult=null;
+// Stand-ins that keep the shape of the browser functions they replace: a Proxy of the native
+// one has its name, length and lack of a prototype, and Function.prototype.toString answers
+// for it with the native source.
+const stands=new WeakMap(), patched=new WeakSet();
+const WRAPPED=/^(getCurrentPosition|watchPosition|clearWatch|query|toString|toJSON|get (state|coords|timestamp|latitude|longitude|altitude|accuracy|altitudeAccuracy|heading|speed|floorLevel|code|message))$/;
+
+function standIn(win, native, handler) {
+  const proxy=new Proxy(native,{apply:(_native,self,args)=>handler(self,args)});
+  stands.set(proxy,native);
+  const proto=win.Function?.prototype;
+  if (proto && !patched.has(proto)) {
+    patched.add(proto);
+    const descriptor=Object.getOwnPropertyDescriptor(proto,'toString'), source=descriptor.value;
+    Object.defineProperty(proto,'toString',{...descriptor,value:standIn(win,source,(self,args)=>{
+      const text=Reflect.apply(source,stands.get(self)||self,args);
+      // A stand-in made by another frame's copy of this script is not in the table; engines
+      // print such a proxy without its name.
+      if (typeof self!=='function' || !/^function (ProxyObject)?\s*\(\)\s*\{\s*\[native code\]\s*\}$/.test(text) || !WRAPPED.test(self.name)) return text;
+      return text.includes('\n')?`function ${self.name.replace(/^get /,'')}() {\n    [native code]\n}`:`function ${self.name}() { [native code] }`;
+    })});
+  }
+  return proxy;
+}
+function replaceMethod(win, owner, name, handler) {
+  const descriptor=Object.getOwnPropertyDescriptor(owner,name), key=descriptor.get?'get':'value', native=descriptor[key];
+  const proxy=standIn(win,native,(self,args)=>handler(self,args,native));
+  Object.defineProperty(owner,name,{...descriptor,[key]:proxy});
+  return proxy;
+}
+
+// Builds position and error objects of the page's own classes. Their data lives outside the
+// object, as it does natively, so they are read-only and own no properties.
+function nativeObjects(win) {
+  const data=new WeakMap(), {GeolocationPosition:P,GeolocationCoordinates:C,GeolocationPositionError:E}=win;
+  if (!P || !C || !E) return null;
+  const webkit=Function.prototype.toString.call(P).includes('\n');
+  const read=(proto,names)=>{for(const name of names)if(Object.getOwnPropertyDescriptor(proto,name)?.get)replaceMethod(win,proto,name,(self,args,native)=>data.has(self)?data.get(self)[name]:Reflect.apply(native,self,args));};
+  const COORDS=['latitude','longitude','altitude','accuracy','altitudeAccuracy','heading','speed','floorLevel'].filter(name=>Object.getOwnPropertyDescriptor(C.prototype,name));
+  read(P.prototype,['coords','timestamp']);read(C.prototype,COORDS);read(E.prototype,['code','message']);
+  const ordered=webkit?COORDS:['accuracy',...COORDS.filter(name=>name!=='accuracy')];
+  const plain=coords=>{const out=new win.Object();for(const name of ordered)out[name]=data.get(coords)[name];return out;};
+  if (C.prototype.toJSON) replaceMethod(win,C.prototype,'toJSON',(self,args,native)=>data.has(self)?plain(self):Reflect.apply(native,self,args));
+  if (P.prototype.toJSON) replaceMethod(win,P.prototype,'toJSON',(self,args,native)=>{
+    if (!data.has(self)) return Reflect.apply(native,self,args);
+    const {coords,timestamp}=data.get(self),out=new win.Object();
+    if (webkit) {out.coords=plain(coords);out.timestamp=timestamp;} else {out.timestamp=timestamp;out.coords=plain(coords);}
+    return out;
+  });
+  const make=(proto,values)=>{const object=Object.create(proto);data.set(object,values);return object;};
+  return {
+    webkit,
+    position:value=>make(P.prototype,{coords:make(C.prototype,Object.fromEntries(COORDS.map(name=>[name,value.coords[name]??null]))),timestamp:value.timestamp}),
+    // The engines' own wording; what went wrong is shown on the ticket, not told to the page.
+    error:code=>make(E.prototype,{code,message:code===3?'Timeout expired':webkit?'The operation couldn’t be completed. (kCLErrorDomain error 0.)':''}),
+  };
+}
+
+
+// Keeps navigator.permissions in step with what the page experiences. A page that has been
+// answered must have been allowed, so from its first answer the state reads 'granted' and a
+// change event fires; until then it reads 'prompt'. No dialog is shown and the browser's own
+// permission is neither requested nor altered.
+function installPermission(win, realm = {}) {
+  let answered=false;const statuses=new Set();
+  const wrap=(native,handler)=>realm.export?realm.export(function(...args){return handler(this,args);},win):standIn(win,native,handler);
+  const tracked=new WeakSet();
+  try {
+    const query=Object.getOwnPropertyDescriptor(win.Permissions.prototype,'query'), state=Object.getOwnPropertyDescriptor(win.PermissionStatus.prototype,'state');
+    Object.defineProperty(win.PermissionStatus.prototype,'state',{...state,get:wrap(state.get,(self,args)=>{
+      const real=Reflect.apply(state.get,self,args);
+      return !tracked.has(self) || real==='granted'?real:answered?'granted':'prompt';
+    })});
+    Object.defineProperty(win.Permissions.prototype,'query',{...query,value:wrap(query.value,(self,args)=>{
+      const result=Reflect.apply(query.value,self,args);let name;
+      try{name=args[0]?.name;}catch{/* The native call reports it. */}
+      return name==='geolocation'?result.then(status=>{tracked.add(status);statuses.add(status);return status;}):result;
+    })});
+  } catch { /* No Permissions API here. */ }
+  return {answered(){
+    if (answered) return;
+    const changed=[...statuses].filter(status=>status.state!=='granted');
+    answered=true;statuses.clear();
+    for (const status of changed) try{status.dispatchEvent(new win.Event('change'));}catch{/* The page is going away. */}
+  }};
+}
+
+
+// How a receiver wakes up, in ms and metres. Cold: the page's first request. Warm: again
+// after an idle spell. Estimates, not measurements.
+const WAKE={cold:{wait:[1000,2500],rough:[30,65]},warm:{wait:[300,900],rough:[6,16]},idle:30000,settle:1800,lag:[40,260]};
+const within=([low,high])=>low+(high-low)*Math.random();
+
+// The browser's own methods are kept only to reject calls the way it would: they are never
+// invoked with arguments that could start a location request.
+// resolvePosition(at) returns the simulated fix, or an error, for that moment.
+function installGeolocation(win, resolvePosition, realm = {}, wake = WAKE) {
+  const permission=installPermission(win,realm);
+  // Script managers that hand objects across a boundary get plain ones, pinned in place.
+  const shaped=!realm.export && win.Geolocation?.prototype?nativeObjects(win):null;
+  const watches=new Map(); let sequence=0, requests=0, gets=0, watchCalls=0, successes=0, failures=0, lastResult=null;
   const convert=value=>realm.clone ? realm.clone(value,win,{cloneFunctions:true}) : value;
   const expose=fn=>realm.export ? realm.export(fn,win) : fn;
-  const error=(code,message)=>convert({code,message,PERMISSION_DENIED:1,POSITION_UNAVAILABLE:2,TIMEOUT:3});
+  const error=(code,message)=>shaped?shaped.error(code):convert({code,message,PERMISSION_DENIED:1,POSITION_UNAVAILABLE:2,TIMEOUT:3});
   const later=fn=>setTimeout(fn,0);
   // A receiver produces fixes on its own clock, mostly every other second with the odd
   // one-second or off-beat gap, and every caller sees the latest one until the next arrives.
-  let fix=null, nextAt=0, timer=null;
+  let fix=null, nextAt=0, timer=null, planned=0, lastAt=0, lag=0, wakeUp=null, lastUse=0;
+  const resolve=at=>{try{return resolvePosition(at);}catch{return {error:'位置推算失败；真实定位已拦截'};}};
   const gap=()=>{const r=Math.random();return (r<.12?1000:r<.2?1400+600*Math.random():2000)+Math.round(3*Math.random()-1.5);};
+  // Milliseconds until the receiver has something to say; errors need no waiting.
+  function waking() {
+    const now=Date.now();
+    if (!resolve(now)?.coords) return 0;
+    if (!wakeUp || now-lastUse>wake.idle) {
+      const kind=wakeUp?wake.warm:wake.cold;
+      wakeUp={ready:now+within(kind.wait),rough:within(kind.rough),angle:2*Math.PI*Math.random()};fix=null;planned=0;
+    }
+    lastUse=now;return Math.max(0,wakeUp.ready-now);
+  }
+  // The first fixes are coarse and off to one side, closing in over the next few seconds.
+  function roughen(value,at) {
+    const extra=wakeUp && value?.coords && !value.error?wakeUp.rough*Math.exp(-Math.max(0,at-wakeUp.ready)/wake.settle):0;
+    if (extra<.05) return value;
+    const c=value.coords, off=.4*extra;
+    return {...value,coords:{...c,accuracy:c.accuracy+extra,
+      latitude:c.latitude+off*Math.cos(wakeUp.angle)/111320,longitude:c.longitude+off*Math.sin(wakeUp.angle)/(111320*Math.cos(c.latitude*Math.PI/180)),
+      ...(Number.isFinite(c.altitudeAccuracy)?{altitudeAccuracy:c.altitudeAccuracy+.6*extra}:{})}};
+  }
   function sample() {
-    try { fix=resolvePosition(); } catch { fix={error:'位置推算失败；真实定位已拦截'}; }
-    nextAt=Date.now()+(fix?.coords?gap():1000);
+    // A fix is measured first and reported a little later: compute it for the earlier moment.
+    const now=Date.now(), settling=wakeUp && now-wakeUp.ready<4*wake.settle;
+    const at=Math.round(Math.max(lastAt+1,planned && now>=planned && now-planned<500?planned:now-(lag||within(wake.lag))));
+    fix=roughen(resolve(at),at);
+    if (fix?.coords) {lastAt=at;planned=at+(settling?1000:gap());lag=within(wake.lag);nextAt=planned+lag;}
+    else {planned=0;nextAt=now+1000;}
     for (const watch of [...watches.values()]) watch(fix);
     return fix;
   }
   // Only a good fix is held until the next one; a failure is re-checked on every request.
   const current=()=>!fix?.coords || Date.now()>=nextAt ? sample() : fix;
+  function run() {
+    timer=null;const wait=waking();
+    if (wait>0) {timer=setTimeout(run,wait);return;}
+    current();schedule();
+  }
   function schedule() {
     if (timer!==null || !watches.size) return;
-    timer=setTimeout(()=>{timer=null;current();schedule();},Math.max(0,nextAt-Date.now()));
+    timer=setTimeout(run,fix?.coords?Math.max(0,nextAt-Date.now()):fix?1000:0);
+  }
+  // A one-shot request that wants high accuracy lets the receiver settle first, within the
+  // page's own timeout; a timeout shorter than the wake-up fails as it would on a device.
+  function once(success,failure,options) {
+    const wait=waking(), limit=Number.isFinite(options?.timeout)?Math.max(0,options.timeout):Infinity;
+    if (limit===0 || wait>limit) {setTimeout(()=>deliver(success,failure,{timeout:0}),limit);return;}
+    const settled=wakeUp?wakeUp.ready+wake.settle-Date.now():0;
+    const delay=options?.enableHighAccuracy && resolve(Date.now())?.coords?Math.max(wait,Math.min(settled,limit-50)):wait;
+    // Having waited for a better fix, take a new one rather than the coarse one still held.
+    if (delay>0) setTimeout(()=>deliver(success,failure,options,delay>wait?sample():current()),delay);
+    else deliver(success,failure,options,current());
   }
   function check(callback) { if (typeof callback!=='function') throw new TypeError('A success callback is required'); }
   function deliver(success,failure,options,value) {
     requests++;
     if (options?.timeout===0) { failures++; lastResult={error:3}; if (typeof failure==='function') failure(error(3,'Position request timed out')); return 'timeout'; }
+    permission.answered();
     if (!value || value.error || !Number.isFinite(value.coords?.latitude) || !Number.isFinite(value.coords?.longitude)) {
       failures++; lastResult={error:2};
       const message=value?.error || '模拟位置不可用；真实定位已拦截';
@@ -847,6 +985,7 @@ function installGeolocation(win, resolvePosition, realm = {}) {
     }
     const coords={...value.coords};
     successes++;lastResult={accuracy:coords.accuracy,latitude:coords.latitude,longitude:coords.longitude};
+    if (shaped) {success(shaped.position(value));return '';}
     coords.toJSON=function(){return convert({latitude:this.latitude,longitude:this.longitude,accuracy:this.accuracy,altitude:this.altitude,altitudeAccuracy:this.altitudeAccuracy,heading:this.heading,speed:this.speed});};
     const position={coords,timestamp:value.timestamp};
     position.toJSON=function(){return convert({coords:this.coords.toJSON(),timestamp:this.timestamp});};
@@ -854,7 +993,7 @@ function installGeolocation(win, resolvePosition, realm = {}) {
     return '';
   }
   const methods={
-    getCurrentPosition:expose(function(success,failure,options){check(success);gets++;later(()=>deliver(success,failure,options,current()));}),
+    getCurrentPosition:expose(function(success,failure,options){check(success);gets++;if(shaped?.webkit)++sequence;later(()=>once(success,failure,options));}),
     watchPosition:expose(function(success,failure,options){
       check(success); watchCalls++; const id=++sequence; let previousError=null;
       let served=false;
@@ -862,7 +1001,7 @@ function installGeolocation(win, resolvePosition, realm = {}) {
         if (!watches.has(id)) return;
         served=true;
         deliver(success,e=>{
-          const key=`${e.code}:${e.message}`;
+          const key=`${e.code}:${value?.error||e.message}`;
           if (key!==previousError && typeof failure==='function') failure(e);
           previousError=key;
         },options,value);
@@ -870,7 +1009,7 @@ function installGeolocation(win, resolvePosition, realm = {}) {
       // Reset error deduplication whenever a successful position arrives.
       const callback=success; success=p=>{previousError=null;callback(p);};
       watches.set(id,tick); // A fix that is due goes to every watch, this one included; otherwise replay the latest.
-      later(()=>{if(!served){if(!fix || Date.now()>=nextAt)current();else tick(fix);}schedule();}); return id;
+      later(()=>{if(!served && !waking()){if(!fix || Date.now()>=nextAt)current();else tick(fix);}schedule();}); return id;
     }),
     clearWatch:expose(function(id){watches.delete(Number(id));if(!watches.size && timer!==null){clearTimeout(timer);timer=null;}}),
   };
@@ -881,13 +1020,32 @@ function installGeolocation(win, resolvePosition, realm = {}) {
     geo=convert({});
     try { Object.defineProperty(win.navigator,'geolocation',{value:geo,configurable:false,writable:false}); } catch(e) { errors.push(e.message); }
   }
-  const targets=[geo];
-  try { if(win.Geolocation?.prototype) targets.push(win.Geolocation.prototype); } catch(e) { errors.push(e.message); }
-  for (const target of targets) if(target) for (const [name,method] of Object.entries(methods)) {
-    try { Object.defineProperty(target,name,{value:method,writable:false,configurable:false,enumerable:true}); } catch(e) { errors.push(e.message); }
+  const live={};
+  if (shaped) {
+    // Let the browser itself reject a wrong receiver or wrong arguments. clearWatch is a safe
+    // way to ask whether the receiver is genuine; callbacks are blanked before asking.
+    const proto=win.Geolocation.prototype, probe=proto.clearWatch, inert=()=>{};
+    const missing=v=>v===undefined || v===null, object=v=>typeof v==='object' || typeof v==='function';
+    const wrong={
+      getCurrentPosition:([success,failure,options])=>typeof success!=='function' || !(missing(failure) || typeof failure==='function') || !(missing(options) || object(options)),
+      clearWatch:args=>args.length<1,
+    };
+    wrong.watchPosition=wrong.getCurrentPosition;
+    for (const [name,method] of Object.entries(methods)) live[name]=replaceMethod(win,proto,name,(self,args,native)=>{
+      let genuine=true;try{Reflect.apply(probe,self,[0]);}catch{genuine=false;}
+      if (!genuine || wrong[name](args)) return Reflect.apply(native,self,args.map(value=>typeof value==='function'?inert:value));
+      return method(...args);
+    });
+  } else {
+    const targets=[geo];
+    try { if(win.Geolocation?.prototype) targets.push(win.Geolocation.prototype); } catch(e) { errors.push(e.message); }
+    for (const target of targets) if(target) for (const [name,method] of Object.entries(methods)) {
+      try { Object.defineProperty(target,name,{value:method,writable:false,configurable:false,enumerable:true}); live[name]=method; } catch(e) { errors.push(e.message); }
+    }
   }
+  const intact=()=>Object.keys(methods).every(name=>live[name] && win.navigator.geolocation[name]===live[name]);
   function status(){
-    try { return {installed:Object.entries(methods).every(([k,v])=>win.navigator.geolocation[k]===v),requests,gets,watchCalls,activeWatches:watches.size,successes,failures,lastResult,errors}; }
+    try { return {installed:intact(),requests,gets,watchCalls,activeWatches:watches.size,successes,failures,lastResult,errors}; }
     catch { return {installed:false,requests,gets,watchCalls,activeWatches:watches.size,successes,failures,lastResult,errors}; }
   }
   // Call when the followed train changes or pauses so no caller is handed the old fix.
@@ -898,10 +1056,10 @@ function installGeolocation(win, resolvePosition, realm = {}) {
 let session=null;
 const pageWindow=typeof unsafeWindow==='undefined' ? window : unsafeWindow;
 const realm={clone:typeof cloneInto==='function'?cloneInto:null,export:typeof exportFunction==='function'?exportFunction:null};
-const resolvePosition=()=>session?.active ? estimate(session.trip) : {error:'跟随已暂停或尚未选择车次；真实定位已拦截'};
-const resolveWebPosition=()=>observe(resolvePosition(),{mode:session?.accuracyMode,range:session?.accuracyRange,seed:seedOf(session?.trip?.id)});
+const resolvePosition=at=>session?.active ? estimate(session.trip,at) : {error:'跟随已暂停或尚未选择车次；真实定位已拦截'};
+const resolveWebPosition=at=>observe(resolvePosition(at),{now:at,mode:session?.accuracyMode,range:session?.accuracyRange,seed:seedOf(session?.trip?.id)});
 const hook=installGeolocation(pageWindow,resolveWebPosition,realm);
-const frameHooks=new WeakMap();
+const frameHooks=new WeakMap(), guardedFrames=new WeakSet();
 function guardFrames(root){
   for(const frame of root.querySelectorAll('iframe,frame')) {
     const attach=()=>{
@@ -914,7 +1072,7 @@ function guardFrames(root){
       } catch { /* Cross-origin frames need their own userscript injection. */ }
     };
     attach();
-    if(!frame.dataset.shinkansenFrameGuard){frame.dataset.shinkansenFrameGuard='1';frame.addEventListener('load',attach);}
+    if(!guardedFrames.has(frame)){guardedFrames.add(frame);frame.addEventListener('load',attach);}
   }
 }
 // Best effort for about:blank/srcdoc frames. Synchronous iframe creation can race this observer.
@@ -1231,7 +1389,6 @@ function draw(){
 
 function mount(){
   const host=document.createElement('div');
-  host.id='shinkansen-follow-panel';
   host.style.cssText='position:fixed;left:0;top:0;z-index:2147483647;display:flex;flex-direction:column;align-items:flex-end;justify-content:flex-end;box-sizing:border-box;pointer-events:none;gap:10px;padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));width:100%;height:100%;height:100dvh;';
   const fitViewport=()=>{
     const viewport=window.visualViewport;

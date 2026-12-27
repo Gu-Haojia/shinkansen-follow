@@ -1,6 +1,6 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-const files=['network','track-data','elevation-data','elevation','core','tracks','providers','journey','follow','sensor','view','geolocation','main'];
+const files=['network','track-data','elevation-data','elevation','core','tracks','providers','journey','follow','sensor','view','native','permission','geolocation','main'];
 const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
 const license=await readFile(new URL('../LICENSE',import.meta.url),'utf8');
 const notice=await readFile(new URL('../NOTICE',import.meta.url),'utf8');
